@@ -37,7 +37,7 @@ const Captions = (() => {
       const m = media(r.clip.mediaId);
       if (m && m.kind === 'video' && m.hasAudio && (r.clip.volume ?? 1) > 0) out.push({ src: m.path, in: r.clip.in, dur: r.dur, start: r.start, volume: r.clip.volume, speed: clipSpeed(r.clip) });
     }
-    for (const a of S.project.audio) { const m = media(a.mediaId); if (m) out.push({ src: m.path, in: a.in, dur: a.dur, start: a.start, volume: a.volume }); }
+    for (const a of S.project.audio) { const m = media(a.mediaId); if (m && !a.duck && !a.sfx) out.push({ src: m.path, in: a.in, dur: a.dur, start: a.start, volume: a.volume }); }
     for (const o of S.project.overlays) { const m = media(o.mediaId); if (m && m.kind === 'video' && m.hasAudio && o.volume > 0) out.push({ src: m.path, in: o.in, dur: o.dur, start: o.start, volume: o.volume }); }
     return out;
   }
@@ -144,6 +144,8 @@ const Script = (() => {
     (s.blocos || []).forEach((b, i) => box.append(blk(`Parte ${i + 1}${b.texto_tela ? ' · tela: ' + b.texto_tela : ''}`, b.narracao, b.visual ? h('small', {}, '🎬 ' + b.visual) : null)));
     if (s.final) box.append(blk('Final', s.final));
     if (s.hashtags?.length) box.append(h('div', { class: 'sc-tags' }, s.hashtags.join(' ')));
+    if (s.capa) box.append(blk('Frase da capa', `${s.capa.linha1} / ${s.capa.linha2}`));
+    box.append(h('button', { class: 'btn-primary wide', style: { marginTop: '10px' }, onclick: () => Montador.open() }, icon('wand'), 'Montar o vídeo pronto'));
     out.append(box);
   }
 

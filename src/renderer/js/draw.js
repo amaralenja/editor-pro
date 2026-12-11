@@ -4,6 +4,7 @@ const TEXT_STYLES = {
   impacto:   { label: 'Impacto',          sample: 'QUE GOLAÇO',     color: '#ffffff', colorIs: 'texto', font: '900 {s}px Montserrat', upper: true,  kind: 'stroke', stroke: 0.22, shadow: 'hard', caption: true, hl: '#facc15' },
   caixa:     { label: 'Caixa na palavra', sample: 'Olha esse drible', color: '#ffffff', colorIs: 'texto', font: '800 {s}px Montserrat', upper: false, kind: 'stroke', stroke: 0.16, caption: true, hl: '#22c55e', wordBox: true },
   legenda:   { label: 'Legenda clássica', sample: 'Ele fez isso aos 17 anos', color: '#ffffff', colorIs: 'texto', font: '700 {s}px Jakarta', upper: false, kind: 'box', box: 'rgba(0,0,0,0.68)', caption: true },
+  amarela:   { label: 'Caixa amarela',    sample: 'Ele falou isso na TV', color: '#0a0d12', colorIs: 'texto', font: '800 {s}px Montserrat', upper: false, kind: 'box', box: '#facc15', caption: true },
   neon:      { label: 'Neon',             sample: 'NEON',           color: '#22c55e', colorIs: 'brilho', font: '900 {s}px Poppins', upper: true,  kind: 'neon', caption: true },
   quadrinho: { label: 'Quadrinho',        sample: 'BOOM!',          color: '#facc15', colorIs: 'texto', font: '400 {s}px Bangers', upper: true,  kind: 'comic', stroke: 0.14, spacing: 0.03, caption: true },
   titulo:    { label: 'Título',           sample: 'GOLAÇO!',        color: '#ffffff', colorIs: 'texto', font: '400 {s}px Anton', upper: true,  kind: 'stroke', stroke: 0.14 },

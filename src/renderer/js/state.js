@@ -101,7 +101,7 @@ function sanitizeProject(p) {
   base.audio = (Array.isArray(p.audio) ? p.audio : []).filter((c) => base.media[c.mediaId]).map((c) => ({
     id: c.id || uid(), mediaId: c.mediaId, lane: lane(c.lane), start: Math.max(0, num(c.start, 0)), in: num(c.in, 0),
     dur: num(c.dur, 1), volume: num(c.volume, 1), fadeIn: num(c.fadeIn, 0), fadeOut: num(c.fadeOut, 0),
-    duck: !!c.duck, duckLevel: clamp(num(c.duckLevel, 0.25), 0.05, 0.9),
+    sfx: !!c.sfx, duck: !!c.duck, duckLevel: clamp(num(c.duckLevel, 0.25), 0.05, 0.9),
   })).filter((c) => c.dur > 0.05);
   base.texts = (Array.isArray(p.texts) ? p.texts : []).map((t) => ({
     id: t.id || uid(), lane: lane(t.lane), start: Math.max(0, num(t.start, 0)), dur: Math.max(0.1, num(t.dur, 3)),

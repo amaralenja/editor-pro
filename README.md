@@ -26,6 +26,7 @@ Feito para PC fraco: a prévia é leve, os arquivos pesados são otimizados sozi
 - **Cortar silêncios**: no clipe (ou na narração) clique em "Cortar silêncios" e as pausas da fala somem sozinhas
 - **Música abaixa na voz**: marque a música como "música de fundo" e ela abaixa sozinha quando alguém fala
 - **Velocidade, movimento e transições**: câmera lenta/acelerar (0,5x a 3x, som sem ficar fino), zoom de impacto, aproximar/afastar e transições flash, zoom, chicote e do preto
+- **Montar vídeo pronto**: escolha a narração e as imagens e o editor monta o Short (capa chamativa com círculo, seta e frase nos primeiros quadros, cortes com zoom, flash com whoosh depois do gancho, música abaixando na voz e legenda amarela). A IA escreve o roteiro e a frase da capa; formato "Polêmica" já vem pronto
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y) e **salvamento automático** (abriu de novo, está tudo lá)
 - **Exportar** em HD 1080×1920 ou Leve 720×1280
 - **Atualiza sozinho**: quando sai versão nova, o programa baixa e pede para reiniciar

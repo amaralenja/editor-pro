@@ -50,6 +50,7 @@ const ROTEIRO = z.object({
   blocos: z.array(z.object({ narracao: z.string(), texto_tela: z.string(), visual: z.string() })),
   final: z.string(),
   hashtags: z.array(z.string()),
+  capa: z.object({ linha1: z.string(), linha2: z.string() }),
 });
 
 const ROTEIRO_SYSTEM = `Você é roteirista de vídeos curtos verticais (TikTok, Reels, Shorts) de FUTEBOL em português do Brasil.
@@ -64,7 +65,15 @@ Como um roteiro bom funciona:
 - "texto_tela": no máximo 4 palavras, em caixa alta, o que aparece escrito na tela (nome do jogador, número, ano).
 - "visual": qual imagem/lance mostrar naquele bloco, para o editor saber o que procurar.
 - Fatos: use apenas fatos que você tem certeza. Se não tiver certeza de um número ou data, não invente: fale de forma geral.
-- Hashtags: de 4 a 8, sem espaço, começando com #, incluindo #futebol.`;
+- Hashtags: de 4 a 8, sem espaço, começando com #, incluindo #futebol.
+- "capa": a frase gigante da capa do Short, em CAIXA ALTA, dividida em duas linhas curtas (linha1 e linha2, de 1 a 4 palavras cada). Tem que dar vontade de clicar sem entregar o final: provocação, pergunta ou a frase mais forte do assunto (ex.: linha1 "DETONOU O RAPHINHA", linha2 "AO VIVO NA TV"). A linha2 fica em amarelo.
+
+Se o formato for POLÊMICA / OPINIÃO:
+- Gancho com verbo forte e o nome de quem falou e de quem é o alvo (ex.: "O Roger Flores DETONOU o Raphinha depois da última declaração."). 
+- Logo depois do gancho, peça a opinião: "Deixa tua opinião aí nos comentários".
+- Conte quem falou, o que falou e onde (entrevista, coletiva, rede social, programa). Diga a fonte quando o tema trouxer ("segundo a ESPN").
+- Use só o que está no tema. Nunca invente frase, xingamento, briga ou fato que não esteja ali. Pode opinar, mas deixe claro que é opinião.
+- Termine com uma pergunta que divide a torcida (ex.: "Ele tá certo ou errado?").`
 
 async function gerarRoteiro({ tema, formato, duracao, tom }) {
   const refs = (config.read().styleRefs || '').trim();

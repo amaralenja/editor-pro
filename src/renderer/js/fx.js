@@ -73,7 +73,7 @@ const Voice = (() => {
     }
     for (const a of S.project.audio) {
       const m = media(a.mediaId);
-      if (m && !a.duck && (a.volume ?? 1) > 0) out.push({ m, in: a.in, start: a.start, dur: a.dur, sp: 1 });
+      if (m && !a.duck && !a.sfx && (a.volume ?? 1) > 0) out.push({ m, in: a.in, start: a.start, dur: a.dur, sp: 1 });
     }
     return out;
   }
@@ -191,5 +191,6 @@ const SilenceCut = (() => {
     clip: (c, btn) => run(() => cutVideo([c]), btn),
     all: (btn) => run(() => cutVideo([...S.project.video]), btn),
     audio: (a, btn) => run(() => cutAudio(a), btn),
+    raw: (a) => cutAudio(a),
   };
 })();

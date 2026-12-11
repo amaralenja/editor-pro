@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('api', {
   chooseExport: (name) => call('choose-export', name),
   exportVideo: (job) => call('export', job),
   audioLevels: (file) => call('audio-levels', file),
+  sfxWhoosh: () => call('sfx-whoosh'),
+  coverSave: (dataUrl, name) => call('cover-save', dataUrl, name),
   cancelExport: () => call('export-cancel'),
   showInFolder: (p) => call('show-in-folder', p),
   openPath: (p) => call('open-path', p),

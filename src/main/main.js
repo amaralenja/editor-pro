@@ -529,6 +529,26 @@ handle('choose-export', async (name) => {
   return r.canceled ? null : r.filePath;
 });
 handle('export', (job) => doExport(job));
+// efeito sonoro de transição (feito na hora pelo ffmpeg, sem direito autoral)
+handle('sfx-whoosh', async () => {
+  const dir = path.join(app.getPath('userData'), 'sfx');
+  const f = path.join(dir, 'whoosh.wav');
+  if (fs.existsSync(f)) return f;
+  fs.mkdirSync(dir, { recursive: true });
+  const r = await ff(['-y', '-f', 'lavfi', '-i', 'anoisesrc=d=0.7:c=pink:a=0.9:r=48000',
+    '-af', "highpass=f=250,lowpass=f=5500,afade=t=in:st=0:d=0.42:curve=exp,afade=t=out:st=0.42:d=0.28:curve=exp,volume=2.2,aecho=0.6:0.4:30:0.25,pan=stereo|c0=c0|c1=c0", '-t', '0.7', f]);
+  if (r.code !== 0) { log('whoosh', r.err.slice(-1000)); throw new Error('Não consegui criar o som de transição'); }
+  return f;
+});
+// capa feita no editor: salva o PNG na pasta de exportados
+handle('cover-save', (dataUrl, name) => {
+  fs.mkdirSync(EXPORT_DIR, { recursive: true });
+  const safe = String(name || 'capa').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 80) || 'capa';
+  let f = path.join(EXPORT_DIR, `Capa - ${safe}.png`), n = 2;
+  while (fs.existsSync(f)) f = path.join(EXPORT_DIR, `Capa - ${safe} (${n++}).png`);
+  fs.writeFileSync(f, Buffer.from(String(dataUrl).split(',')[1], 'base64'));
+  return f;
+});
 // nível do som a cada 50 ms (para achar silêncios e saber onde tem voz)
 const levelCache = new Map();
 handle('audio-levels', async (file) => {
