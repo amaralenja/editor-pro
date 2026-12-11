@@ -1,7 +1,7 @@
 {
   "name": "editor-pro",
   "productName": "Editor PRO",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Editor de vídeo simples e leve para conteúdo de futebol em 9:16",
   "main": "src/main/main.js",
   "author": "Editor PRO",
