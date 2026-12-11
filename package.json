@@ -1,0 +1,72 @@
+{
+  "name": "editor-pro",
+  "productName": "Editor PRO",
+  "version": "1.0.0",
+  "description": "Editor de vídeo simples e leve para conteúdo de futebol em 9:16",
+  "main": "src/main/main.js",
+  "author": "Editor PRO",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/amaralenja/editor-pro.git"
+  },
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node scripts/fetch-bins.js",
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always",
+    "lancar": "npm version patch && git push --follow-tags"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.12",
+    "ffmpeg-static": "^5.2.0"
+  },
+  "build": {
+    "appId": "com.editorpro.futebol",
+    "productName": "Editor PRO",
+    "artifactName": "Editor-PRO-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Editor PRO"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "amaralenja",
+        "repo": "editor-pro",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

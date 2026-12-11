@@ -1,0 +1,444 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+// ---------- caminhos ----------
+const BIN_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, 'bin')
+  : path.join(__dirname, '..', '..', 'bin');
+const FFMPEG = path.join(BIN_DIR, 'ffmpeg.exe');
+const USER_BIN = path.join(app.getPath('userData'), 'bin');
+const CACHE = path.join(app.getPath('userData'), 'cache');
+const BASE_DIR = path.join(app.getPath('videos'), 'Editor PRO');
+const DL_DIR = path.join(BASE_DIR, 'Downloads TikTok');
+const EXPORT_DIR = path.join(BASE_DIR, 'Exportados');
+const PROJ_DIR = path.join(BASE_DIR, 'Projetos');
+const AUTOSAVE = path.join(app.getPath('userData'), 'autosave.json');
+const LOG = path.join(app.getPath('userData'), 'log.txt');
+for (const d of [USER_BIN, CACHE, DL_DIR, EXPORT_DIR, PROJ_DIR]) fs.mkdirSync(d, { recursive: true });
+
+function log(...a) {
+  try { fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${a.join(' ')}\n`); } catch {}
+}
+process.on('uncaughtException', (e) => log('uncaught', e && e.stack));
+process.on('unhandledRejection', (e) => log('unhandled', e && (e.stack || e)));
+
+let win = null;
+const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+
+// ---------- janela ----------
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440, height: 880, minWidth: 1100, minHeight: 680,
+    backgroundColor: '#0a0d12',
+    show: false,
+    title: 'Editor PRO',
+    icon: path.join(__dirname, '..', 'renderer', 'icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0a0d12', symbolColor: '#9aa4b2', height: 44 },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      backgroundThrottling: false,
+    },
+  });
+  Menu.setApplicationMenu(null);
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  // modo de teste automático (só em desenvolvimento)
+  if (!app.isPackaged && process.env.EP_TEST) {
+    win.webContents.once('did-finish-load', async () => {
+      try {
+        const code = fs.readFileSync(process.env.EP_TEST, 'utf8');
+        const res = await win.webContents.executeJavaScript(code, true);
+        console.log('TEST_RESULT', JSON.stringify(res));
+      } catch (e) { console.log('TEST_ERROR', e && e.message); }
+      if (process.env.EP_SHOT) fs.writeFileSync(process.env.EP_SHOT, (await win.webContents.capturePage()).toPNG());
+      if (!process.env.EP_KEEP) app.quit();
+    });
+  }
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('render-process-gone', (_e, d) => { log('renderer gone', d.reason); if (d.reason !== 'clean-exit') win.reload(); });
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  setupYtDlp();
+  setupUpdater();
+});
+app.on('window-all-closed', () => { killAll(); app.quit(); });
+
+// ---------- ffmpeg ----------
+const running = new Set();
+function killAll() { for (const p of running) { try { p.kill(); } catch {} } running.clear(); }
+
+function run(bin, args, { onLine, cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { windowsHide: true, cwd });
+    running.add(p);
+    let err = '', out = '', buf = '';
+    const feed = (chunk) => {
+      buf += chunk.toString();
+      const parts = buf.split(/\r|\n/);
+      buf = parts.pop();
+      for (const l of parts) if (l.trim() && onLine) onLine(l);
+    };
+    p.stdout.on('data', (c) => { out += c; feed(c); });
+    p.stderr.on('data', (c) => { err += c; if (err.length > 200000) err = err.slice(-100000); feed(c); });
+    p.on('error', (e) => { running.delete(p); reject(e); });
+    p.on('close', (code) => {
+      running.delete(p);
+      if (p.__cancelled) return reject(new Error('CANCELADO'));
+      resolve({ code, out, err });
+    });
+    run.last = p;
+  });
+}
+const ff = (args, opts) => run(FFMPEG, ['-hide_banner', ...args], opts);
+
+const VIDEO_EXT = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', '3gp', 'wmv', 'flv', 'ts', 'mts'];
+const AUDIO_EXT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'wma'];
+const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp', 'bmp'];
+const OK_VCODEC = ['h264', 'vp8', 'vp9', 'av1'];
+const OK_ACODEC = ['aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_f32le', 'pcm_u8'];
+const OK_CONTAINER = ['mp4', 'mov', 'webm', 'm4v'];
+
+function kindOf(p) {
+  const e = path.extname(p).slice(1).toLowerCase();
+  if (VIDEO_EXT.includes(e)) return 'video';
+  if (AUDIO_EXT.includes(e)) return 'audio';
+  if (IMAGE_EXT.includes(e)) return 'image';
+  return null;
+}
+
+function cacheKey(p) {
+  const st = fs.statSync(p);
+  return crypto.createHash('sha1').update(p + '|' + st.size + '|' + st.mtimeMs).digest('hex').slice(0, 16);
+}
+
+async function probe(file) {
+  const kind = kindOf(file);
+  if (!kind) throw new Error('Formato não suportado');
+  if (!fs.existsSync(file)) throw new Error('Arquivo não encontrado');
+  const { err } = await ff(['-i', file]);
+  const info = { path: file, name: path.basename(file), kind, duration: 0, width: 0, height: 0, hasAudio: false, vcodec: '', acodec: '' };
+  const d = err.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (d) info.duration = +d[1] * 3600 + +d[2] * 60 + parseFloat(d[3]);
+  const v = err.match(/Stream #[^\n]*?Video:\s*([a-z0-9_]+)[^\n]*?(\d{2,5})x(\d{2,5})/i);
+  if (v) { info.vcodec = v[1].toLowerCase(); info.width = +v[2]; info.height = +v[3]; }
+  const a = err.match(/Stream #[^\n]*?Audio:\s*([a-z0-9_]+)/i);
+  if (a) { info.hasAudio = true; info.acodec = a[1].toLowerCase(); }
+  const rot = err.match(/rotation of (-?\d+(?:\.\d+)?) degrees/) || err.match(/rotate\s*:\s*(-?\d+)/);
+  if (rot && Math.abs(Math.round(parseFloat(rot[1]))) % 180 === 90) { const t = info.width; info.width = info.height; info.height = t; }
+  if (kind === 'video' && !v) throw new Error('O arquivo não tem vídeo');
+  if (kind === 'audio' && !a) throw new Error('O arquivo não tem áudio');
+  if (kind === 'image') { info.duration = 0; info.hasAudio = false; }
+
+  const key = cacheKey(file);
+  info.key = key;
+  // miniatura / forma de onda
+  if (kind === 'audio') {
+    const wave = path.join(CACHE, key + '_wave.png');
+    if (!fs.existsSync(wave)) {
+      await ff(['-y', '-i', file, '-filter_complex', 'aformat=channel_layouts=mono,showwavespic=s=800x80:colors=#4ade80', '-frames:v', '1', wave]);
+    }
+    if (fs.existsSync(wave)) info.wave = wave;
+  } else {
+    const thumb = path.join(CACHE, key + '_thumb.jpg');
+    if (!fs.existsSync(thumb)) {
+      const args = ['-y'];
+      if (kind === 'video') args.push('-ss', String(Math.min(1, info.duration / 3)));
+      args.push('-i', file, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '5', thumb);
+      await ff(args);
+    }
+    if (fs.existsSync(thumb)) info.thumb = thumb;
+    if (kind === 'video' && info.hasAudio) {
+      const wave = path.join(CACHE, key + '_wave.png');
+      if (!fs.existsSync(wave)) await ff(['-y', '-i', file, '-filter_complex', 'aformat=channel_layouts=mono,showwavespic=s=800x80:colors=#4ade80', '-frames:v', '1', wave]);
+      if (fs.existsSync(wave)) info.wave = wave;
+    }
+  }
+  // precisa de cópia leve para a prévia?
+  const ext = path.extname(file).slice(1).toLowerCase();
+  if (kind === 'video') {
+    info.needsProxy = !OK_VCODEC.includes(info.vcodec) || (info.hasAudio && !OK_ACODEC.includes(info.acodec)) ||
+      !OK_CONTAINER.includes(ext) || Math.max(info.width, info.height) > 1920;
+  } else if (kind === 'audio') {
+    info.needsProxy = !OK_ACODEC.includes(info.acodec) || ['wma'].includes(ext);
+  } else info.needsProxy = false;
+  if (info.needsProxy) {
+    const pp = path.join(CACHE, key + (kind === 'audio' ? '_proxy.m4a' : '_proxy.mp4'));
+    if (fs.existsSync(pp)) { info.proxy = pp; info.needsProxy = false; }
+  }
+  return info;
+}
+
+// fila de cópias leves (uma por vez, para não pesar o PC)
+let proxyQueue = Promise.resolve();
+function makeProxy(info) {
+  const job = async () => {
+    const out = path.join(CACHE, info.key + (info.kind === 'audio' ? '_proxy.m4a' : '_proxy.mp4'));
+    if (fs.existsSync(out)) return out;
+    const tmp = out.replace(/(\.\w+)$/, '_tmp$1');
+    const args = ['-y', '-i', info.path];
+    if (info.kind === 'audio') args.push('-vn', '-c:a', 'aac', '-b:a', '160k', tmp);
+    else args.push('-vf', "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))',format=yuv420p",
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24', '-g', '15',
+      '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', tmp);
+    const r = await ff(args, {
+      onLine: (l) => {
+        const t = l.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+        if (t && info.duration) send('proxy-progress', { path: info.path, pct: Math.min(99, ((+t[1] * 3600 + +t[2] * 60 + +t[3]) / info.duration) * 100) });
+      },
+    });
+    if (r.code !== 0 || !fs.existsSync(tmp)) { log('proxy fail', r.err.slice(-2000)); throw new Error('Não consegui preparar esse arquivo'); }
+    fs.renameSync(tmp, out);
+    return out;
+  };
+  const p = proxyQueue.then(job, job);
+  proxyQueue = p.catch(() => {});
+  return p;
+}
+
+// ---------- exportação ----------
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+const fx = (n) => Number(n).toFixed(3);
+
+function videoFilter(c, W, H) {
+  const sw = c.sw || W, sh = c.sh || H, z = c.zoom || 1;
+  const px = c.posX || 0, py = c.posY || 0;
+  const tail = `setsar=1,fps=30,format=yuv420p[v]`;
+  if (c.fit === 'cover') {
+    const s = Math.max(W / sw, H / sh) * z;
+    const nw = Math.max(W, even(sw * s)), nh = Math.max(H, even(sh * s));
+    const x = Math.round((nw - W) * (1 + px) / 2), y = Math.round((nh - H) * (1 + py) / 2);
+    return `[0:v]scale=${nw}:${nh},crop=${W}:${H}:${x}:${y},${tail}`;
+  }
+  // encaixar com fundo desfocado
+  const bw0 = Math.round(W / 6), bh0 = Math.round(H / 6);
+  const bs = Math.max(bw0 / sw, bh0 / sh);
+  const bw = Math.max(bw0, even(sw * bs)), bh = Math.max(bh0, even(sh * bs));
+  const s = Math.min(W / sw, H / sh) * z;
+  const fw = even(sw * s), fh = even(sh * s);
+  const x = Math.round((W - fw) * (1 + px) / 2), y = Math.round((H - fh) * (1 + py) / 2);
+  return `[0:v]split[a][b];[a]scale=${bw}:${bh},crop=${bw0}:${bh0},boxblur=6:2,eq=brightness=-0.12,scale=${W}:${H}[bg];` +
+    `[b]scale=${fw}:${fh}[fg];[bg][fg]overlay=${x}:${y},${tail}`;
+}
+
+let exportCancelled = false;
+async function doExport(job) {
+  exportCancelled = false;
+  const { width: W, height: H, clips, audios = [], texts = [], outPath, total } = job;
+  if (!clips || !clips.length) throw new Error('Coloque pelo menos um vídeo ou imagem na linha do tempo');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'editorpro-'));
+  const totalWork = total * 2;
+  let done = 0;
+  const progress = (stage, cur) => send('export-progress', { stage, pct: Math.min(99.5, ((done + cur) / totalWork) * 100) });
+  const timeOf = (l) => { const t = l.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/); return t ? +t[1] * 3600 + +t[2] * 60 + +t[3] : null; };
+  const check = (r, what) => {
+    if (exportCancelled) throw new Error('CANCELADO');
+    if (r.code !== 0) { log(what, r.err.slice(-3000)); throw new Error(`Falha ao ${what}. Detalhes em log.txt`); }
+  };
+  try {
+    // 1) cada trecho padronizado
+    const list = [];
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      if (!fs.existsSync(c.src)) throw new Error('Arquivo sumiu: ' + path.basename(c.src));
+      const seg = path.join(tmp, `seg_${i}.mp4`);
+      const dur = fx(c.dur);
+      const args = ['-y'];
+      if (c.kind === 'image') args.push('-loop', '1', '-framerate', '30', '-t', dur, '-i', c.src);
+      else args.push('-ss', fx(c.in), '-t', dur, '-i', c.src);
+      const useA = c.kind === 'video' && c.hasAudio;
+      if (!useA) args.push('-f', 'lavfi', '-t', dur, '-i', 'anullsrc=r=48000:cl=stereo');
+      const vol = c.volume == null ? 1 : c.volume;
+      const af = useA
+        ? `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${fx(vol)},apad[a]`
+        : `[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo[a]`;
+      args.push('-filter_complex', videoFilter(c, W, H) + ';' + af, '-map', '[v]', '-map', '[a]',
+        '-t', dur, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '14', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2', seg);
+      const r = await ff(args, { onLine: (l) => { const t = timeOf(l); if (t != null) progress(`Preparando trecho ${i + 1}/${clips.length}`, t); } });
+      check(r, `preparar o trecho ${i + 1}`);
+      done += c.dur;
+      list.push(`file '${seg.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`);
+    }
+    const listFile = path.join(tmp, 'lista.txt');
+    fs.writeFileSync(listFile, list.join('\n'));
+
+    // 2) junta tudo, coloca textos e áudios
+    const args = ['-y', '-f', 'concat', '-safe', '0', '-i', listFile];
+    let idx = 1;
+    const aIn = [];
+    for (const a of audios) {
+      if (!fs.existsSync(a.src)) throw new Error('Arquivo sumiu: ' + path.basename(a.src));
+      args.push('-ss', fx(a.in), '-t', fx(a.dur), '-i', a.src);
+      aIn.push({ ...a, idx: idx++ });
+    }
+    const tIn = [];
+    texts.forEach((t, k) => {
+      const f = path.join(tmp, `texto_${k}.png`);
+      fs.writeFileSync(f, Buffer.from(t.png.split(',')[1], 'base64'));
+      args.push('-i', f);
+      tIn.push({ ...t, idx: idx++ });
+    });
+    const fc = [];
+    let vLabel = '0:v';
+    tIn.forEach((t, k) => {
+      const out = `vt${k}`;
+      fc.push(`[${vLabel}][${t.idx}:v]overlay=0:0:enable='between(t,${fx(t.start)},${fx(t.end)})'[${out}]`);
+      vLabel = out;
+    });
+    let aLabel = '0:a';
+    if (aIn.length) {
+      const mix = ['[0:a]'];
+      aIn.forEach((a, k) => {
+        const ms = Math.max(0, Math.round(a.start * 1000));
+        let f = `[${a.idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${fx(a.volume == null ? 1 : a.volume)}`;
+        if (a.fadeIn) f += `,afade=t=in:st=0:d=${fx(Math.min(a.fadeIn, a.dur / 2))}`;
+        if (a.fadeOut) f += `,afade=t=out:st=${fx(Math.max(0, a.dur - Math.min(a.fadeOut, a.dur / 2)))}:d=${fx(Math.min(a.fadeOut, a.dur / 2))}`;
+        f += `,adelay=${ms}|${ms}[a${k}]`;
+        fc.push(f);
+        mix.push(`[a${k}]`);
+      });
+      fc.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first,alimiter=limit=0.95[aout]`);
+      aLabel = 'aout';
+    }
+    if (fc.length) args.push('-filter_complex', fc.join(';'));
+    const mapOf = (l) => (l.includes(':') ? l : `[${l}]`);
+    const crf = job.quality === 'leve' ? '23' : '20';
+    args.push('-map', mapOf(vLabel), '-map', mapOf(aLabel), '-t', fx(total),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', crf, '-pix_fmt', 'yuv420p', '-r', '30',
+      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath);
+    const r = await ff(args, { onLine: (l) => { const t = timeOf(l); if (t != null) progress('Finalizando vídeo', t); } });
+    check(r, 'finalizar o vídeo');
+    send('export-progress', { stage: 'Pronto!', pct: 100 });
+    return outPath;
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+}
+
+// ---------- TikTok (yt-dlp) ----------
+const YTDLP = path.join(USER_BIN, 'yt-dlp.exe');
+const YT_STAMP = path.join(USER_BIN, 'last-update.txt');
+let ytUpdating = null;
+function setupYtDlp() {
+  try {
+    const bundled = path.join(BIN_DIR, 'yt-dlp.exe');
+    if (!fs.existsSync(YTDLP) && fs.existsSync(bundled)) fs.copyFileSync(bundled, YTDLP);
+    const last = fs.existsSync(YT_STAMP) ? +fs.readFileSync(YT_STAMP, 'utf8') : 0;
+    if (Date.now() - last > 24 * 3600 * 1000) updateYtDlp();
+  } catch (e) { log('ytdlp setup', e.stack); }
+}
+function updateYtDlp() {
+  if (ytUpdating) return ytUpdating;
+  ytUpdating = run(YTDLP, ['-U']).then((r) => {
+    log('yt-dlp -U', r.code, (r.out + r.err).slice(-300));
+    fs.writeFileSync(YT_STAMP, String(Date.now()));
+  }).catch((e) => log('yt-dlp update fail', e.message)).finally(() => { ytUpdating = null; });
+  return ytUpdating;
+}
+
+async function downloadTikTok(url) {
+  url = String(url || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('Cole um link válido (começando com https://)');
+  if (!fs.existsSync(YTDLP)) throw new Error('Baixador não encontrado. Reinstale o programa.');
+  if (ytUpdating) await ytUpdating;
+  const attempt = async () => {
+    let file = null;
+    const r = await run(YTDLP, [
+      url, '--no-playlist', '--newline', '--progress', '--no-mtime', '--restrict-filenames',
+      '-S', 'vcodec:h264,res:1080,acodec:m4a', '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
+      '--ffmpeg-location', FFMPEG,
+      '-o', path.join(DL_DIR, '%(uploader).40s_%(id)s.%(ext)s'),
+      '--print', 'after_move:filepath',
+    ], {
+      onLine: (l) => {
+        const m = l.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
+        if (m) send('tiktok-progress', { pct: parseFloat(m[1]) });
+        else if (/^[a-z]:\\/i.test(l.trim()) && /\.(mp4|webm|mkv|mov)$/i.test(l.trim())) file = l.trim();
+      },
+    });
+    if (r.code !== 0 || !file || !fs.existsSync(file)) { log('yt-dlp', r.code, r.err.slice(-2000)); return null; }
+    return file;
+  };
+  let file = await attempt();
+  if (!file) { send('tiktok-progress', { pct: 0, msg: 'Atualizando o baixador e tentando de novo…' }); await updateYtDlp(); file = await attempt(); }
+  if (!file) throw new Error('Não consegui baixar. Confira se o link está certo e se o vídeo é público.');
+  return file;
+}
+
+// ---------- atualização automática ----------
+let autoUpdater = null;
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-available', (i) => send('update-status', { state: 'baixando', version: i.version }));
+    autoUpdater.on('download-progress', (p) => send('update-status', { state: 'baixando', pct: p.percent }));
+    autoUpdater.on('update-downloaded', (i) => send('update-status', { state: 'pronto', version: i.version }));
+    autoUpdater.on('error', (e) => log('updater', e && e.message));
+    const check = () => autoUpdater.checkForUpdates().catch((e) => log('updater check', e.message));
+    setTimeout(check, 8000);
+    setInterval(check, 2 * 3600 * 1000);
+  } catch (e) { log('updater setup', e.stack); }
+}
+
+// ---------- IPC ----------
+const MEDIA_FILTERS = [
+  { name: 'Mídia', extensions: [...VIDEO_EXT, ...AUDIO_EXT, ...IMAGE_EXT] },
+  { name: 'Vídeos', extensions: VIDEO_EXT }, { name: 'Áudios', extensions: AUDIO_EXT }, { name: 'Imagens', extensions: IMAGE_EXT },
+];
+const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
+  try { return { ok: true, data: await fn(...a) }; }
+  catch (e) { if (e.message !== 'CANCELADO') log(ch, e.stack); return { ok: false, error: e.message }; }
+});
+
+handle('app-info', () => ({ version: app.getVersion(), exportDir: EXPORT_DIR, dlDir: DL_DIR }));
+handle('pick-media', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Importar mídia', properties: ['openFile', 'multiSelections'], filters: MEDIA_FILTERS });
+  return r.canceled ? [] : r.filePaths;
+});
+handle('probe', (p) => probe(p));
+handle('make-proxy', (info) => makeProxy(info));
+handle('exists', (paths) => paths.map((p) => { try { return fs.existsSync(p); } catch { return false; } }));
+handle('tiktok', (url) => downloadTikTok(url));
+handle('choose-export', async (name) => {
+  const r = await dialog.showSaveDialog(win, { title: 'Salvar vídeo', defaultPath: path.join(EXPORT_DIR, name), filters: [{ name: 'Vídeo MP4', extensions: ['mp4'] }] });
+  return r.canceled ? null : r.filePath;
+});
+handle('export', (job) => doExport(job));
+handle('export-cancel', () => { exportCancelled = true; for (const p of running) { if (p.spawnfile === FFMPEG || String(p.spawnargs[0]).includes('ffmpeg')) { p.__cancelled = true; try { p.kill(); } catch {} } } return true; });
+handle('show-in-folder', (p) => { shell.showItemInFolder(p); return true; });
+handle('open-path', (p) => shell.openPath(p));
+handle('autosave-write', (json) => { fs.writeFileSync(AUTOSAVE + '.tmp', json); fs.renameSync(AUTOSAVE + '.tmp', AUTOSAVE); return true; });
+handle('autosave-read', () => (fs.existsSync(AUTOSAVE) ? fs.readFileSync(AUTOSAVE, 'utf8') : null));
+handle('project-save', async (json, current) => {
+  let file = current;
+  if (!file) {
+    const r = await dialog.showSaveDialog(win, { title: 'Salvar projeto', defaultPath: path.join(PROJ_DIR, 'meu-video.edpro'), filters: [{ name: 'Projeto Editor PRO', extensions: ['edpro'] }] });
+    if (r.canceled) return null;
+    file = r.filePath;
+  }
+  fs.writeFileSync(file, json);
+  return file;
+});
+handle('project-open', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Abrir projeto', defaultPath: PROJ_DIR, properties: ['openFile'], filters: [{ name: 'Projeto Editor PRO', extensions: ['edpro'] }] });
+  if (r.canceled) return null;
+  return { path: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
+handle('update-install', () => { if (autoUpdater) autoUpdater.quitAndInstall(true, true); return true; });

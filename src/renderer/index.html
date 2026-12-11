@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Editor PRO</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="ball" data-icon="ball"></span>
+      <span class="brand-name">Editor<b>PRO</b></span>
+    </div>
+    <div class="top-group">
+      <button class="tbtn" id="btnNew" title="Novo projeto"><span data-icon="file"></span>Novo</button>
+      <button class="tbtn" id="btnOpen" title="Abrir projeto"><span data-icon="folder"></span>Abrir</button>
+      <button class="tbtn" id="btnSave" title="Salvar projeto (Ctrl+S)"><span data-icon="save"></span>Salvar</button>
+      <span class="sep"></span>
+      <button class="tbtn icon" id="btnUndo" title="Desfazer (Ctrl+Z)"><span data-icon="undo"></span></button>
+      <button class="tbtn icon" id="btnRedo" title="Refazer (Ctrl+Y)"><span data-icon="redo"></span></button>
+    </div>
+    <div class="project-name" id="projectName">Projeto sem nome</div>
+    <div class="top-right">
+      <button class="update-pill" id="updatePill" hidden></button>
+      <button class="btn-export" id="btnExport"><span data-icon="export"></span>Exportar vídeo</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="panel left">
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="media"><span data-icon="film"></span>Mídia</button>
+        <button class="tab" data-tab="text"><span data-icon="text"></span>Textos</button>
+        <button class="tab" data-tab="tiktok"><span data-icon="tiktok"></span>TikTok</button>
+      </nav>
+
+      <section class="tab-page active" data-page="media">
+        <button class="btn-primary wide" id="btnImport"><span data-icon="plus"></span>Importar arquivos</button>
+        <div class="hint-drop">ou arraste vídeos, músicas e fotos para cá</div>
+        <div class="media-grid" id="mediaGrid"></div>
+        <div class="empty-media" id="emptyMedia">
+          <span data-icon="upload"></span>
+          <p>Sua biblioteca está vazia.</p>
+          <small>Importe os lances, narração e música.<br/>Depois arraste para a linha do tempo.</small>
+        </div>
+      </section>
+
+      <section class="tab-page" data-page="text">
+        <p class="page-hint">Clique para colocar o texto onde está a agulha da linha do tempo.</p>
+        <div class="text-presets" id="textPresets"></div>
+      </section>
+
+      <section class="tab-page" data-page="tiktok">
+        <div class="tt-card">
+          <div class="tt-title"><span data-icon="tiktok"></span>Baixar vídeo do TikTok</div>
+          <p class="page-hint">Copie o link do vídeo no TikTok e cole aqui.</p>
+          <input id="ttUrl" class="input" placeholder="https://www.tiktok.com/@.../video/..." spellcheck="false" />
+          <button class="btn-primary wide" id="btnTt"><span data-icon="download"></span>Baixar e importar</button>
+          <div class="tt-progress" id="ttProgress" hidden>
+            <div class="bar"><i id="ttBar"></i></div>
+            <span id="ttStatus">Baixando…</span>
+          </div>
+          <button class="link-btn" id="btnTtFolder"><span data-icon="folder"></span>Abrir pasta de downloads</button>
+        </div>
+      </section>
+    </aside>
+
+    <section class="center">
+      <div class="stage" id="stage">
+        <div class="phone" id="phone">
+          <canvas id="preview" width="432" height="768"></canvas>
+          <div class="guides" id="guides" hidden>
+            <div class="g-right"></div><div class="g-bottom"></div><div class="g-top"></div>
+          </div>
+          <div class="preview-empty" id="previewEmpty">
+            <span data-icon="ball"></span>
+            <b>Comece por aqui</b>
+            <small>Arraste um vídeo da biblioteca<br/>para a linha do tempo</small>
+          </div>
+        </div>
+      </div>
+      <div class="transport">
+        <div class="time"><b id="tCur">00:00.0</b><span> / </span><span id="tTotal">00:00.0</span></div>
+        <div class="tp-buttons">
+          <button class="round" id="btnStart" title="Voltar ao início (Home)"><span data-icon="start"></span></button>
+          <button class="round" id="btnBack" title="Voltar 1 segundo"><span data-icon="back"></span></button>
+          <button class="round big" id="btnPlay" title="Tocar / Pausar (Espaço)"><span data-icon="play"></span></button>
+          <button class="round" id="btnFwd" title="Avançar 1 segundo"><span data-icon="fwd"></span></button>
+          <button class="round" id="btnEnd" title="Ir para o fim (End)"><span data-icon="end"></span></button>
+        </div>
+        <label class="toggle" title="Mostra onde os botões do TikTok cobrem o vídeo">
+          <input type="checkbox" id="chkGuides" /><span></span>Guias TikTok
+        </label>
+      </div>
+    </section>
+
+    <aside class="panel right" id="props"></aside>
+  </main>
+
+  <section class="timeline" id="timeline">
+    <div class="tl-toolbar">
+      <button class="tool" id="btnSplit" title="Dividir na agulha (S)"><span data-icon="scissors"></span>Dividir</button>
+      <button class="tool" id="btnDelete" title="Apagar selecionado (Delete)"><span data-icon="trash"></span>Apagar</button>
+      <span class="sep"></span>
+      <label class="toggle small" title="Grudar nas bordas dos clipes">
+        <input type="checkbox" id="chkSnap" checked /><span></span>Ímã
+      </label>
+      <div class="spacer"></div>
+      <span data-icon="zoomout" class="zicon"></span>
+      <input type="range" id="zoom" min="8" max="240" value="60" class="range zoom" />
+      <span data-icon="zoomin" class="zicon"></span>
+    </div>
+    <div class="tl-body">
+      <div class="tl-heads" id="tlHeads"></div>
+      <div class="tl-scroll" id="tlScroll">
+        <div class="tl-content" id="tlContent"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="modal-back" id="exportModal" hidden>
+    <div class="modal">
+      <div class="m-view" data-view="setup">
+        <h2>Exportar vídeo</h2>
+        <p class="muted">Formato vertical 9:16, pronto para TikTok, Reels e Shorts.</p>
+        <label class="field"><span>Nome do arquivo</span><input class="input" id="exName" /></label>
+        <div class="field"><span>Qualidade</span>
+          <div class="choice" id="exQuality">
+            <button class="opt active" data-q="hd"><b>HD 1080 × 1920</b><small>Melhor qualidade (recomendado)</small></button>
+            <button class="opt" data-q="leve"><b>Leve 720 × 1280</b><small>Mais rápido em PC fraco</small></button>
+          </div>
+        </div>
+        <div class="m-actions">
+          <button class="btn-ghost" data-close>Cancelar</button>
+          <button class="btn-primary" id="exGo"><span data-icon="export"></span>Exportar</button>
+        </div>
+      </div>
+      <div class="m-view" data-view="progress" hidden>
+        <h2>Exportando…</h2>
+        <div class="big-pct" id="exPct">0%</div>
+        <div class="bar big"><i id="exBar"></i></div>
+        <p class="muted" id="exStage">Preparando…</p>
+        <p class="tiny">Pode demorar um pouco em PC mais fraco. Não feche o programa.</p>
+        <div class="m-actions"><button class="btn-ghost" id="exCancel">Cancelar exportação</button></div>
+      </div>
+      <div class="m-view" data-view="done" hidden>
+        <div class="done-icon"><span data-icon="check"></span></div>
+        <h2>Vídeo pronto! ⚽</h2>
+        <p class="muted path" id="exPath"></p>
+        <div class="m-actions">
+          <button class="btn-ghost" data-close>Fechar</button>
+          <button class="btn-ghost" id="exFolder"><span data-icon="folder"></span>Mostrar na pasta</button>
+          <button class="btn-primary" id="exOpen"><span data-icon="play"></span>Assistir</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay" hidden><div><span data-icon="upload"></span>Solte para importar</div></div>
+  <div class="toasts" id="toasts"></div>
+  <div id="mediaPool" class="media-pool"></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/draw.js"></script>
+  <script src="js/preview.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

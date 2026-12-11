@@ -1,0 +1,341 @@
+/* painéis: biblioteca de mídia, textos, TikTok e propriedades */
+
+/* ---------- importar ---------- */
+const Library = (() => {
+  const grid = $('#mediaGrid');
+
+  async function importPaths(paths) {
+    const added = [];
+    for (const p of paths) {
+      if (!p) continue;
+      const exists = Object.values(S.project.media).find((m) => m.path.toLowerCase() === p.toLowerCase());
+      if (exists) { added.push(exists); continue; }
+      const id = uid();
+      const m = { id, path: p, name: p.split(/[\\/]/).pop(), kind: 'video', duration: 0, width: 0, height: 0, hasAudio: false };
+      S.project.media[id] = m;
+      S.status[id] = { state: 'loading' };
+      added.push(m);
+    }
+    render();
+    for (const m of added) if (S.status[m.id]?.state === 'loading') await loadOne(m);
+    autosave();
+    return added;
+  }
+
+  async function loadOne(m) {
+    const r = await window.api.probe(m.path);
+    if (!r.ok) {
+      S.status[m.id] = { state: 'error', msg: r.error };
+      render();
+      toast(`${m.name}: ${r.error}`, 'err');
+      return;
+    }
+    const info = r.data;
+    Object.assign(m, {
+      kind: info.kind, duration: info.duration, width: info.width, height: info.height, hasAudio: info.hasAudio,
+      thumb: info.thumb, wave: info.wave, proxy: info.proxy || null, key: info.key,
+    });
+    if (info.needsProxy) {
+      S.status[m.id] = { state: 'proxy', pct: 0 };
+      render();
+      const pr = await window.api.makeProxy(info);
+      if (!pr.ok) { S.status[m.id] = { state: 'error', msg: pr.error }; toast(`${m.name}: ${pr.error}`, 'err'); render(); return; }
+      m.proxy = pr.data;
+    }
+    S.status[m.id] = { state: 'ready' };
+    render();
+    emit('change');
+    Preview.refresh();
+  }
+
+  window.api.onProxyProgress(({ path, pct }) => {
+    const m = Object.values(S.project.media).find((x) => x.path === path);
+    if (!m || !S.status[m.id]) return;
+    S.status[m.id].pct = pct;
+    const card = grid.querySelector(`[data-id="${m.id}"] .bar i`);
+    if (card) card.style.width = pct + '%';
+    const lbl = grid.querySelector(`[data-id="${m.id}"] .state span`);
+    if (lbl) lbl.textContent = `Otimizando ${Math.round(pct)}%`;
+  });
+
+  function removeMedia(m) {
+    const used = S.project.video.some((c) => c.mediaId === m.id) || S.project.audio.some((a) => a.mediaId === m.id);
+    if (used && !confirm(`"${m.name}" está na linha do tempo. Remover da biblioteca e da linha do tempo?`)) return;
+    Preview.release(m.id);
+    S.project.video = S.project.video.filter((c) => c.mediaId !== m.id);
+    S.project.audio = S.project.audio.filter((a) => a.mediaId !== m.id);
+    delete S.project.media[m.id];
+    delete S.status[m.id];
+    if (S.sel && !findItem(S.sel)) S.sel = null;
+    render();
+    commit(); emit('select');
+  }
+
+  function quickAdd(m) {
+    if (m.kind === 'audio') Actions.addAudio(m, 0);
+    else Actions.addVideo(m);
+  }
+
+  function render() {
+    grid.innerHTML = '';
+    const list = Object.values(S.project.media);
+    $('#emptyMedia').hidden = list.length > 0;
+    for (const m of list) {
+      const st = S.status[m.id] || { state: 'ready' };
+      const kindIcon = m.kind === 'audio' ? 'music' : m.kind === 'image' ? 'image' : 'video';
+      const thumb = h('div', { class: 'thumb' },
+        h('span', { class: 'kind' }, icon(kindIcon)),
+        m.kind !== 'image' && m.duration ? h('span', { class: 'badge' }, fmtShort(m.duration)) : null);
+      const img = m.kind === 'audio' ? m.wave : m.thumb;
+      if (img) thumb.style.backgroundImage = `url("${fileUrl(img)}")`;
+      const card = h('div', { class: `mcard ${m.kind}${st.state !== 'ready' ? ' busy' : ''}${st.state === 'error' || st.state === 'missing' ? ' error' : ''}`, 'data-id': m.id, title: m.path },
+        thumb, h('div', { class: 'name' }, m.name));
+      if (st.state === 'ready') {
+        const add = h('button', { class: 'add', title: m.kind === 'audio' ? 'Colocar na trilha de áudio' : 'Colocar no fim da linha do tempo' }, icon('plus'));
+        add.addEventListener('pointerdown', (e) => e.stopPropagation());
+        add.addEventListener('click', (e) => { e.stopPropagation(); quickAdd(m); });
+        card.append(add);
+        card.addEventListener('dblclick', () => quickAdd(m));
+        card.addEventListener('pointerdown', (e) => startDrag(e, m));
+      }
+      const del = h('button', { class: 'del', title: 'Remover da biblioteca' }, icon('x'));
+      del.addEventListener('pointerdown', (e) => e.stopPropagation());
+      del.addEventListener('click', (e) => { e.stopPropagation(); removeMedia(m); });
+      card.append(del);
+      if (st.state === 'loading') thumb.append(h('div', { class: 'state' }, h('span', {}, 'Lendo arquivo…')));
+      if (st.state === 'proxy') thumb.append(h('div', { class: 'state' }, h('span', {}, `Otimizando ${Math.round(st.pct || 0)}%`), h('div', { class: 'bar' }, h('i', { style: { width: (st.pct || 0) + '%' } }))));
+      if (st.state === 'error') thumb.append(h('div', { class: 'state' }, icon('alert'), h('span', {}, st.msg || 'Erro')));
+      if (st.state === 'missing') thumb.append(h('div', { class: 'state' }, icon('alert'), h('span', {}, 'Arquivo não encontrado')));
+      grid.append(card);
+    }
+  }
+
+  /* arrastar da biblioteca para a linha do tempo */
+  function startDrag(e, m) {
+    if (e.button !== 0) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    let ghost = null;
+    const move = (ev) => {
+      if (!ghost) {
+        if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return;
+        ghost = h('div', { class: 'drag-ghost' }, m.name);
+        document.body.append(ghost);
+      }
+      ghost.style.left = ev.clientX + 'px';
+      ghost.style.top = ev.clientY + 'px';
+      Timeline.dragOver(ev.clientX, ev.clientY, m);
+    };
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (ghost) { ghost.remove(); if (!Timeline.drop(ev.clientX, ev.clientY, m)) Timeline.dragEnd(); }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  async function checkMissing() {
+    const list = Object.values(S.project.media);
+    if (!list.length) return;
+    const r = await window.api.exists(list.map((m) => m.path));
+    if (!r.ok) return;
+    list.forEach((m, i) => {
+      if (!r.data[i]) S.status[m.id] = { state: 'missing' };
+      else S.status[m.id] = { state: 'loading' };
+    });
+    render();
+    // relê para garantir miniaturas e cópias leves
+    for (const m of list) if (S.status[m.id].state === 'loading') await loadOne(m);
+  }
+
+  return { importPaths, render, checkMissing };
+})();
+
+/* ---------- abas ---------- */
+$$('#tabs .tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+function showTab(name) {
+  $$('#tabs .tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
+  $$('.tab-page').forEach((x) => x.classList.toggle('active', x.dataset.page === name));
+}
+
+/* ---------- textos ---------- */
+(() => {
+  const box = $('#textPresets');
+  for (const [key, st] of Object.entries(TEXT_STYLES)) {
+    const sample = key === 'nome'
+      ? h('div', { class: 'tp-nome' }, h('i'), h('span', {}, st.sample))
+      : h('div', { class: st.css }, st.sample);
+    const b = h('button', { class: 'tpreset', title: 'Adicionar ' + st.label }, sample, h('small', {}, st.label));
+    b.addEventListener('click', () => Actions.addText(key));
+    box.append(b);
+  }
+})();
+
+/* ---------- TikTok ---------- */
+(() => {
+  const input = $('#ttUrl'), btn = $('#btnTt'), prog = $('#ttProgress'), bar = $('#ttBar'), status = $('#ttStatus');
+  let busy = false;
+  window.api.onTiktokProgress(({ pct, msg }) => {
+    bar.style.width = pct + '%';
+    status.textContent = msg || `Baixando… ${Math.round(pct)}%`;
+  });
+  async function go() {
+    if (busy) return;
+    const url = input.value.trim();
+    if (!url) { input.focus(); toast('Cole o link do vídeo do TikTok'); return; }
+    busy = true; btn.disabled = true; prog.hidden = false; bar.style.width = '0%'; status.textContent = 'Conectando…';
+    const r = await window.api.tiktok(url);
+    busy = false; btn.disabled = false;
+    if (!r.ok) { prog.hidden = true; toast(r.error, 'err'); return; }
+    bar.style.width = '100%'; status.textContent = 'Pronto! Importando…';
+    input.value = '';
+    await Library.importPaths([r.data]);
+    prog.hidden = true;
+    showTab('media');
+    toast('Vídeo do TikTok baixado e importado ⚽', 'ok');
+  }
+  btn.addEventListener('click', go);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  $('#btnTtFolder').addEventListener('click', async () => {
+    const r = await window.api.appInfo();
+    if (r.ok) window.api.openPath(r.data.dlDir);
+  });
+})();
+
+/* ---------- propriedades ---------- */
+const Props = (() => {
+  const box = $('#props');
+
+  function slider({ label, min, max, step = 1, value, fmt: f = (v) => v, onInput, onChange }) {
+    const val = h('b', {}, f(value));
+    const r = h('input', { type: 'range', class: 'range', min, max, step, value });
+    setRangeFill(r);
+    r.addEventListener('input', () => { setRangeFill(r); val.textContent = f(+r.value); onInput(+r.value); Preview.refresh(); });
+    r.addEventListener('change', () => { onChange ? onChange(+r.value) : commit(); });
+    r.addEventListener('dblclick', () => { /* nada */ });
+    return h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, label, val), r);
+  }
+  function seg(options, current, onPick, cls = '') {
+    const s = h('div', { class: 'seg ' + cls });
+    for (const [v, lbl] of options) {
+      const b = h('button', { class: v === current ? 'on' : '' }, lbl);
+      b.addEventListener('click', () => onPick(v));
+      s.append(b);
+    }
+    return s;
+  }
+  const pct = (v) => Math.round(v * 100) + '%';
+  const sec = (v) => (v ? v.toFixed(1) + 's' : 'desligado');
+
+  function headFor(m, title, sub) {
+    const th = h('div', { class: 'pthumb' });
+    const img = m && (m.kind === 'audio' ? m.wave : m.thumb);
+    if (img) th.style.backgroundImage = `url("${fileUrl(img)}")`;
+    else th.append(icon(m ? 'music' : 'text'));
+    return h('div', { class: 'p-head' }, th, h('div', { style: { minWidth: 0 } }, h('h3', { style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, title), h('small', {}, sub)));
+  }
+  const actions = () => h('div', { class: 'p-sec' }, h('div', { class: 'row' },
+    h('button', { class: 'btn-ghost', onclick: () => Actions.split() }, icon('scissors'), 'Dividir'),
+    h('button', { class: 'btn-ghost btn-danger', onclick: () => Actions.removeSelected() }, icon('trash'), 'Apagar')));
+
+  function render() {
+    // não redesenha enquanto o usuário digita no texto
+    if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
+    box.innerHTML = '';
+    const it = findItem(S.sel);
+    if (!it) return renderEmpty();
+    if (S.sel.type === 'video') return renderVideo(it);
+    if (S.sel.type === 'audio') return renderAudio(it);
+    return renderText(it);
+  }
+
+  function renderEmpty() {
+    box.append(h('div', { class: 'props-empty' },
+      h('h3', {}, 'Como usar'),
+      h('div', { class: 'tipbox' }, '1. Importe ou baixe do TikTok · 2. Arraste para a linha do tempo · 3. Coloque textos e música · 4. Exportar ⚽'),
+      h('p', { style: { margin: 0 } }, 'Clique em um clipe na linha do tempo para ajustar aqui.'),
+      h('h3', { style: { marginTop: '6px' } }, 'Atalhos'),
+      h('div', { class: 'shortcuts' },
+        h('kbd', {}, 'Espaço'), 'Tocar / pausar',
+        h('kbd', {}, 'S'), 'Dividir na agulha',
+        h('kbd', {}, 'Delete'), 'Apagar selecionado',
+        h('kbd', {}, 'Ctrl+Z'), 'Desfazer',
+        h('kbd', {}, 'Ctrl+Y'), 'Refazer',
+        h('kbd', {}, '← →'), 'Andar 1 quadro (Shift: 1s)',
+        h('kbd', {}, 'Ctrl+Roda'), 'Zoom da linha do tempo',
+        h('kbd', {}, 'Ctrl+S'), 'Salvar projeto')));
+  }
+
+  function renderVideo(c) {
+    const m = media(c.mediaId);
+    const isImg = m.kind === 'image';
+    box.append(headFor(m, m.name, isImg ? 'Foto' : `Vídeo · ${m.width}×${m.height}`));
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Enquadramento 9:16'),
+      seg([['blur', 'Fundo desfocado'], ['cover', 'Preencher tela']], c.fit, (v) => { c.fit = v; if (v === 'cover') c.zoom = Math.max(1, c.zoom); commit(); Preview.refresh(); })));
+    box.append(slider({ label: 'Zoom', min: 1, max: 3, step: 0.01, value: c.zoom, fmt: pct, onInput: (v) => { c.zoom = v; } }));
+    box.append(slider({ label: 'Posição horizontal', min: -1, max: 1, step: 0.01, value: c.posX, fmt: (v) => (Math.abs(v) < 0.01 ? 'centro' : v < 0 ? 'esquerda ' + pct(-v) : 'direita ' + pct(v)), onInput: (v) => { c.posX = v; } }));
+    box.append(slider({ label: 'Posição vertical', min: -1, max: 1, step: 0.01, value: c.posY, fmt: (v) => (Math.abs(v) < 0.01 ? 'centro' : v < 0 ? 'cima ' + pct(-v) : 'baixo ' + pct(v)), onInput: (v) => { c.posY = v; } }));
+    box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => { c.zoom = 1; c.posX = 0; c.posY = 0; commit(); Preview.refresh(); } }, icon('center'), 'Centralizar de novo')));
+    if (!isImg) {
+      if (m.hasAudio) box.append(slider({ label: 'Volume do vídeo', min: 0, max: 2, step: 0.01, value: c.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { c.volume = v; } }));
+      else box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Volume', h('b', {}, 'sem som'))));
+      if (m.hasAudio) box.append(h('div', { class: 'p-sec' }, seg([[1, 'Com som'], [0, 'Mudo']], c.volume > 0 ? 1 : 0, (v) => { c.volume = v; commit(); })));
+    } else {
+      const inp = h('input', { class: 'input num', type: 'number', min: 0.5, max: 600, step: 0.5, value: clipDur(c).toFixed(1) });
+      inp.addEventListener('change', () => { c.out = clamp(+inp.value || 3, 0.5, 600); c.in = 0; commit(); });
+      box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração (segundos)'), inp));
+    }
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração no vídeo', h('b', {}, fmtShort(clipDur(c))))));
+    box.append(actions());
+  }
+
+  function renderAudio(a) {
+    const m = media(a.mediaId);
+    box.append(headFor(m, m.name, m.kind === 'audio' ? 'Áudio' : 'Som do vídeo'));
+    box.append(slider({ label: 'Volume', min: 0, max: 2, step: 0.01, value: a.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { a.volume = v; } }));
+    box.append(slider({ label: 'Aumentar aos poucos (início)', min: 0, max: 5, step: 0.1, value: a.fadeIn, fmt: sec, onInput: (v) => { a.fadeIn = v; } }));
+    box.append(slider({ label: 'Abaixar aos poucos (fim)', min: 0, max: 5, step: 0.1, value: a.fadeOut, fmt: sec, onInput: (v) => { a.fadeOut = v; } }));
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Trilha'), seg([[0, 'Áudio 1'], [1, 'Áudio 2']], a.lane, (v) => { a.lane = v; commit(); })));
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Começa em', h('b', {}, fmt(a.start))), h('div', { class: 'p-label' }, 'Duração', h('b', {}, fmtShort(a.dur)))));
+    box.append(actions());
+  }
+
+  function renderText(t) {
+    const st = TEXT_STYLES[t.style] || TEXT_STYLES.titulo;
+    box.append(headFor(null, 'Texto', st.label));
+    const ta = h('textarea', { class: 'input', rows: 3, spellcheck: 'false' });
+    ta.value = t.text;
+    ta.addEventListener('input', () => { t.text = ta.value; Preview.refresh(); });
+    ta.addEventListener('change', () => commit());
+    ta.addEventListener('blur', () => { commit(); render(); });
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Escreva o texto'), ta));
+    const grid = h('div', { class: 'style-grid' });
+    for (const [k, s] of Object.entries(TEXT_STYLES)) {
+      const sample = k === 'nome' ? h('div', { class: 'tp-nome' }, h('i'), h('span', {}, 'NOME')) : h('div', { class: s.css }, k === 'legenda' ? 'Legenda' : s.label.split(' ')[0].toUpperCase());
+      const b = h('button', { class: k === t.style ? 'on' : '', title: s.label }, sample);
+      b.addEventListener('click', () => { t.style = k; t.color = ''; commit(); Preview.refresh(); });
+      grid.append(b);
+    }
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Estilo'), grid));
+    const sw = h('div', { class: 'swatches' });
+    const curColor = t.color || st.color;
+    for (const c of SWATCHES) {
+      const b = h('button', { class: c.toLowerCase() === curColor.toLowerCase() ? 'on' : '', style: { background: c }, title: c });
+      b.addEventListener('click', () => { t.color = c; commit(); Preview.refresh(); });
+      sw.append(b);
+    }
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Cor do ' + st.colorIs), sw));
+    box.append(slider({ label: 'Tamanho', min: 30, max: 220, step: 1, value: t.size, fmt: (v) => Math.round(v), onInput: (v) => { t.size = v; } }));
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Posição'),
+      seg([[0.15, 'Topo'], [0.5, 'Meio'], [0.75, 'Embaixo']], [0.15, 0.5, 0.75].find((v) => Math.abs(v - t.y) < 0.01), (v) => { t.y = v; commit(); Preview.refresh(); }, 'three')));
+    box.append(slider({ label: 'Ajuste fino da altura', min: 0.03, max: 0.97, step: 0.005, value: t.y, fmt: (v) => Math.round(v * 100) + '%', onInput: (v) => { t.y = v; } }));
+    const inp = h('input', { class: 'input num', type: 'number', min: 0.3, max: 600, step: 0.5, value: t.dur.toFixed(1) });
+    inp.addEventListener('change', () => { t.dur = clamp(+inp.value || 3, 0.3, 600); commit(); });
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração (segundos)'), inp));
+    box.append(actions());
+  }
+
+  on('select', render);
+  on('change', render);
+  return { render };
+})();
