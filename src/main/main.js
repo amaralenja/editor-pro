@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -66,6 +66,17 @@ function createWindow() {
     });
   }
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // link do TikTok copiado: avisa o editor quando a janela volta ao foco
+  let lastClip = '';
+  win.on('focus', () => {
+    try {
+      const txt = clipboard.readText().trim();
+      if (txt && txt !== lastClip && /^https?:\/\/(www\.|vm\.|vt\.|m\.)?tiktok\.com\//i.test(txt) && txt.length < 400) {
+        lastClip = txt;
+        send('tiktok-clipboard', txt);
+      }
+    } catch {}
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('render-process-gone', (_e, d) => { log('renderer gone', d.reason); if (d.reason !== 'clean-exit') win.reload(); });
 }
@@ -276,9 +287,17 @@ async function doExport(job) {
     const listFile = path.join(tmp, 'lista.txt');
     fs.writeFileSync(listFile, list.join('\n'));
 
-    // 2) junta tudo, coloca textos e áudios
+    // 2) junta tudo: camadas (sobreposições), textos e áudios
     const args = ['-y', '-f', 'concat', '-safe', '0', '-i', listFile];
     let idx = 1;
+    const overlays = job.overlays || [];
+    const oIn = [];
+    for (const o of overlays) {
+      if (!fs.existsSync(o.src)) throw new Error('Arquivo sumiu: ' + path.basename(o.src));
+      if (o.kind === 'image') args.push('-loop', '1', '-framerate', '30', '-t', fx(o.dur), '-i', o.src);
+      else args.push('-ss', fx(o.in), '-t', fx(o.dur), '-i', o.src);
+      oIn.push({ ...o, idx: idx++ });
+    }
     const aIn = [];
     for (const a of audios) {
       if (!fs.existsSync(a.src)) throw new Error('Arquivo sumiu: ' + path.basename(a.src));
@@ -294,11 +313,19 @@ async function doExport(job) {
     });
     const fc = [];
     let vLabel = '0:v';
-    tIn.forEach((t, k) => {
-      const out = `vt${k}`;
-      fc.push(`[${vLabel}][${t.idx}:v]overlay=0:0:enable='between(t,${fx(t.start)},${fx(t.end)})'[${out}]`);
+    oIn.forEach((o, k) => {
+      const out = `vo${k}`;
+      fc.push(`[${o.idx}:v]scale=${even(o.w)}:${even(o.h)},setsar=1,fps=30,format=yuva420p,setpts=PTS-STARTPTS+${fx(o.start)}/TB[ov${k}]`);
+      fc.push(`[${vLabel}][ov${k}]overlay=${Math.round(o.x)}:${Math.round(o.y)}:eof_action=pass:enable='between(t,${fx(o.start)},${fx(o.start + o.dur)})'[${out}]`);
       vLabel = out;
     });
+    tIn.forEach((t, k) => {
+      const out = `vt${k}`;
+      fc.push(`[${vLabel}][${t.idx}:v]overlay=${Math.round(t.x || 0)}:${Math.round(t.y || 0)}:enable='between(t,${fx(t.start)},${fx(t.end)})'[${out}]`);
+      vLabel = out;
+    });
+    // som das camadas entra junto com os áudios
+    for (const o of oIn) if (o.kind === 'video' && o.hasAudio && (o.volume ?? 1) > 0) aIn.push({ idx: o.idx, start: o.start, dur: o.dur, volume: o.volume, fadeIn: 0, fadeOut: 0 });
     let aLabel = '0:a';
     if (aIn.length) {
       const mix = ['[0:a]'];
@@ -314,7 +341,11 @@ async function doExport(job) {
       fc.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first,alimiter=limit=0.95[aout]`);
       aLabel = 'aout';
     }
-    if (fc.length) args.push('-filter_complex', fc.join(';'));
+    if (fc.length) {
+      const script = path.join(tmp, 'filtros.txt');
+      fs.writeFileSync(script, fc.join(';\n'));
+      args.push('-filter_complex_script', script);
+    }
     const mapOf = (l) => (l.includes(':') ? l : `[${l}]`);
     const crf = job.quality === 'leve' ? '23' : '20';
     args.push('-map', mapOf(vLabel), '-map', mapOf(aLabel), '-t', fx(total),
@@ -442,3 +473,61 @@ handle('project-open', async () => {
   return { path: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
 });
 handle('update-install', () => { if (autoUpdater) autoUpdater.quitAndInstall(true, true); return true; });
+
+// ---------- configurações, cofre, IA, legendas, YouTube ----------
+const { secure, config } = require('./secure');
+const ai = require('./ai');
+const zernio = require('./zernio');
+zernio.init({ log });
+const captions = require('./captions')({ ff, run, BIN_DIR, send, log });
+const SECRET_NAMES = ['anthropic', 'zernio'];
+
+handle('settings-get', () => {
+  const c = config.read();
+  return {
+    encryption: secure.available(),
+    anthropic: secure.hint('anthropic'),
+    zernio: secure.hint('zernio'),
+    autoTikTok: c.autoTikTok !== false,
+    captionModel: c.captionModel || 'rapido',
+    styleRefs: c.styleRefs || '',
+  };
+});
+handle('settings-set', (patch) => {
+  const allowed = {};
+  for (const k of ['autoTikTok', 'captionModel', 'styleRefs']) if (k in patch) allowed[k] = patch[k];
+  config.write(allowed);
+  return true;
+});
+// a tela manda o segredo uma vez; ele é testado, criptografado e nunca mais volta para a tela
+handle('secret-set', async (name, value) => {
+  if (!SECRET_NAMES.includes(name)) throw new Error('Campo desconhecido');
+  value = String(value || '').trim();
+  if (!value) throw new Error('Campo vazio');
+  if (name === 'anthropic') {
+    if (!/^sk-ant-/.test(value)) throw new Error('Isso não parece uma chave da Anthropic (começa com sk-ant-)');
+    await ai.testKey(value);
+  }
+  if (name === 'zernio') await zernio.testKey(value);
+  secure.set(name, value);
+  if (name === 'zernio') config.write({ zernioChannel: null });
+  return secure.hint(name);
+});
+handle('secret-remove', (name) => {
+  if (!SECRET_NAMES.includes(name)) throw new Error('Campo desconhecido');
+  secure.remove(name);
+  return true;
+});
+handle('ai-roteiro', (params) => ai.gerarRoteiro(params));
+handle('ai-legendas', (linhas, contexto) => ai.corrigirLegendas(linhas, contexto));
+handle('ai-postagem', (params) => ai.gerarPostagem(params));
+handle('captions', (job) => captions.transcribe(job, config.read().captionModel || 'rapido'));
+handle('yt-channels', () => zernio.channels());
+handle('yt-connect', () => zernio.connect());
+handle('yt-select', (id) => zernio.select(String(id || '')));
+handle('yt-upload', (file, meta) => zernio.upload(file, meta, (pct, stage) => send('yt-progress', { pct, stage })));
+handle('yt-dashboard', (opts) => zernio.dashboard(opts || {}));
+handle('open-external', (url) => {
+  if (!/^https:\/\/(console\.anthropic\.com|platform\.claude\.com|console\.cloud\.google\.com|developers\.google\.com|(www\.)?youtube\.com|studio\.youtube\.com|zernio\.com|docs\.zernio\.com|app\.zernio\.com)\//.test(url)) throw new Error('Link bloqueado');
+  return shell.openExternal(url);
+});

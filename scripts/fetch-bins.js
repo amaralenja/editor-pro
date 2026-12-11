@@ -46,6 +46,24 @@ async function main() {
   } else {
     console.log('[bins] yt-dlp já existe');
   }
+  // whisper.cpp (legenda automática, roda no próprio PC)
+  const wdir = path.join(BIN, 'whisper');
+  if (!fs.existsSync(path.join(wdir, 'whisper-cli.exe'))) {
+    console.log('[bins] baixando whisper.cpp ...');
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'whisper-'));
+    const zip = path.join(tmp, 'w.zip');
+    await download('https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip', zip);
+    require('child_process').execFileSync('tar', ['-xf', zip, '-C', tmp]);
+    const rel = path.join(tmp, 'Release');
+    fs.mkdirSync(wdir, { recursive: true });
+    for (const f of fs.readdirSync(rel)) {
+      if (f === 'whisper-cli.exe' || f === 'whisper.dll' || /^ggml.*\.dll$/.test(f)) fs.copyFileSync(path.join(rel, f), path.join(wdir, f));
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    console.log('[bins] whisper pronto');
+  } else {
+    console.log('[bins] whisper já existe');
+  }
 }
 
 main().catch((e) => { console.error('[bins] erro:', e.message); process.exit(1); });

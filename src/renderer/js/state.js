@@ -1,13 +1,13 @@
 /* estado do projeto, histórico (desfazer/refazer) e salvamento automático */
 function newProject() {
-  return { version: 1, name: 'Projeto sem nome', media: {}, video: [], audio: [], texts: [] };
+  return { version: 2, name: 'Projeto sem nome', media: {}, video: [], audio: [], texts: [], overlays: [], tracks: { text: 2, overlay: 1, audio: 2 }, transcript: null, script: null, post: null };
 }
 
 const S = {
   project: newProject(),
   projectPath: null,
   status: {},          // mediaId -> { state: 'loading'|'proxy'|'ready'|'error'|'missing', pct, msg }
-  sel: null,           // { type: 'video'|'audio'|'text', id }
+  sel: null,           // { type: 'video'|'audio'|'text'|'overlay', id }
   playhead: 0,
   pps: 60,             // pixels por segundo
   snap: true,
@@ -30,14 +30,14 @@ function projectEnd() {
   let e = totalVideo();
   for (const a of S.project.audio) e = Math.max(e, a.start + a.dur);
   for (const t of S.project.texts) e = Math.max(e, t.start + t.dur);
+  for (const o of S.project.overlays) e = Math.max(e, o.start + o.dur);
   return e;
 }
 function findItem(sel) {
   if (!sel) return null;
-  const list = sel.type === 'video' ? S.project.video : sel.type === 'audio' ? S.project.audio : S.project.texts;
-  return list.find((x) => x.id === sel.id) || null;
+  return listOf(sel.type).find((x) => x.id === sel.id) || null;
 }
-function listOf(type) { return type === 'video' ? S.project.video : type === 'audio' ? S.project.audio : S.project.texts; }
+function listOf(type) { return { video: S.project.video, audio: S.project.audio, overlay: S.project.overlays }[type] || S.project.texts; }
 function isReady(id) { const s = S.status[id]; return !s || s.state === 'ready'; }
 function mediaSrc(m) { return m.proxy || m.path; }
 
@@ -49,7 +49,7 @@ function select(sel) {
 
 /* ---- histórico ---- */
 const HIST = { stack: [], idx: -1 };
-function snap() { return JSON.stringify({ video: S.project.video, audio: S.project.audio, texts: S.project.texts }); }
+function snap() { const p = S.project; return JSON.stringify({ video: p.video, audio: p.audio, texts: p.texts, overlays: p.overlays, tracks: p.tracks }); }
 function resetHistory() { HIST.stack = [snap()]; HIST.idx = 0; emit('history'); }
 function commit() {
   const s = snap();
@@ -64,7 +64,7 @@ function commit() {
 }
 function restore(s) {
   const o = JSON.parse(s);
-  S.project.video = o.video; S.project.audio = o.audio; S.project.texts = o.texts;
+  S.project.video = o.video; S.project.audio = o.audio; S.project.texts = o.texts; S.project.overlays = o.overlays || []; S.project.tracks = o.tracks || S.project.tracks;
   if (S.sel && !findItem(S.sel)) S.sel = null;
   emit('change'); emit('select'); emit('history'); autosave();
 }
@@ -92,13 +92,27 @@ function sanitizeProject(p) {
     id: c.id || uid(), mediaId: c.mediaId, in: num(c.in, 0), out: num(c.out, 3), fit: c.fit === 'cover' ? 'cover' : 'blur',
     zoom: num(c.zoom, 1), posX: num(c.posX, 0), posY: num(c.posY, 0), volume: num(c.volume, 1),
   })).filter((c) => c.out - c.in > 0.05);
+  const tr = p.tracks || {};
+  base.tracks = { text: clamp(Math.round(num(tr.text, 2)), 1, 12), overlay: clamp(Math.round(num(tr.overlay, 1)), 1, 8), audio: clamp(Math.round(num(tr.audio, 2)), 1, 8) };
+  const lane = (v, kind) => clamp(Math.round(num(v, 0)), 0, 11);
   base.audio = (Array.isArray(p.audio) ? p.audio : []).filter((c) => base.media[c.mediaId]).map((c) => ({
-    id: c.id || uid(), mediaId: c.mediaId, lane: c.lane === 1 ? 1 : 0, start: Math.max(0, num(c.start, 0)), in: num(c.in, 0),
+    id: c.id || uid(), mediaId: c.mediaId, lane: lane(c.lane), start: Math.max(0, num(c.start, 0)), in: num(c.in, 0),
     dur: num(c.dur, 1), volume: num(c.volume, 1), fadeIn: num(c.fadeIn, 0), fadeOut: num(c.fadeOut, 0),
   })).filter((c) => c.dur > 0.05);
   base.texts = (Array.isArray(p.texts) ? p.texts : []).map((t) => ({
-    id: t.id || uid(), lane: t.lane === 1 ? 1 : 0, start: Math.max(0, num(t.start, 0)), dur: Math.max(0.3, num(t.dur, 3)),
-    text: String(t.text ?? 'TEXTO'), style: t.style || 'titulo', size: num(t.size, 96), color: t.color || '', y: num(t.y, 0.2),
+    id: t.id || uid(), lane: lane(t.lane), start: Math.max(0, num(t.start, 0)), dur: Math.max(0.1, num(t.dur, 3)),
+    text: String(t.text ?? 'TEXTO'), style: TEXT_STYLES[t.style] ? t.style : 'titulo', size: num(t.size, 96), color: t.color || '',
+    x: num(t.x, 0.5), y: num(t.y, 0.2), auto: !!t.auto,
   }));
+  base.overlays = (Array.isArray(p.overlays) ? p.overlays : []).filter((c) => base.media[c.mediaId]).map((c) => ({
+    id: c.id || uid(), mediaId: c.mediaId, lane: lane(c.lane), start: Math.max(0, num(c.start, 0)), in: Math.max(0, num(c.in, 0)),
+    dur: num(c.dur, 3), x: num(c.x, 0.5), y: num(c.y, 0.5), scale: clamp(num(c.scale, 0.5), 0.05, 3), volume: num(c.volume, 1),
+  })).filter((c) => c.dur > 0.05);
+  // garante trilhas suficientes para o que já existe
+  for (const [k, list] of [['text', base.texts], ['overlay', base.overlays], ['audio', base.audio]])
+    for (const it of list) base.tracks[k] = Math.max(base.tracks[k], it.lane + 1);
+  base.transcript = Array.isArray(p.transcript) ? p.transcript : null;
+  base.script = p.script && typeof p.script === 'object' ? p.script : null;
+  base.post = p.post && typeof p.post === 'object' ? p.post : null;
   return base;
 }

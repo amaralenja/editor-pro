@@ -18,7 +18,9 @@
     "lancar": "npm version patch && git push --follow-tags"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "@anthropic-ai/sdk": "^1.20.0",
+    "electron-updater": "^6.3.9",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "electron": "^39.0.0",

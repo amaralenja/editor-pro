@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob: https:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <title>Editor PRO</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -23,6 +23,8 @@
     <div class="project-name" id="projectName">Projeto sem nome</div>
     <div class="top-right">
       <button class="update-pill" id="updatePill" hidden></button>
+      <button class="tbtn" id="btnDash" title="Métricas do seu canal do YouTube"><span data-icon="youtube"></span>Painel do canal</button>
+      <button class="tbtn icon" id="btnSettings" title="Configurações (chaves e canal)"><span data-icon="gear"></span></button>
       <button class="btn-export" id="btnExport"><span data-icon="export"></span>Exportar vídeo</button>
     </div>
   </header>
@@ -32,6 +34,7 @@
       <nav class="tabs" id="tabs">
         <button class="tab active" data-tab="media"><span data-icon="film"></span>Mídia</button>
         <button class="tab" data-tab="text"><span data-icon="text"></span>Textos</button>
+        <button class="tab" data-tab="script"><span data-icon="script"></span>Roteiro</button>
         <button class="tab" data-tab="tiktok"><span data-icon="tiktok"></span>TikTok</button>
       </nav>
 
@@ -47,20 +50,55 @@
       </section>
 
       <section class="tab-page" data-page="text">
+        <div class="tt-card">
+          <div class="tt-title"><span data-icon="cc"></span>Legenda automática</div>
+          <p class="page-hint">Ouve a narração e cria uma legenda por frase, cada uma solta na linha do tempo para você mover e ajustar.</p>
+          <label class="check"><input type="checkbox" id="capAi" checked /> Corrigir a escrita com IA (usa o roteiro)</label>
+          <button class="btn-primary wide" id="btnCaptions"><span data-icon="cc"></span>Legendar automaticamente</button>
+          <div class="tt-progress" id="capProgress" hidden>
+            <div class="bar"><i id="capBar"></i></div>
+            <span id="capStatus">Preparando…</span>
+          </div>
+        </div>
         <p class="page-hint">Clique para colocar o texto onde está a agulha da linha do tempo.</p>
         <div class="text-presets" id="textPresets"></div>
+      </section>
+
+      <section class="tab-page" data-page="script">
+        <div class="tt-card">
+          <div class="tt-title"><span data-icon="spark"></span>Roteiro com IA</div>
+          <label class="field"><span>Sobre o que é o vídeo?</span>
+            <textarea class="input" id="scTema" rows="3" placeholder="Ex.: a história do Vini Jr. no Real Madrid"></textarea></label>
+          <label class="field"><span>Formato</span>
+            <select class="input" id="scFormato">
+              <option value="historia">História do jogador</option>
+              <option value="top5">Top 5 / ranking</option>
+              <option value="curiosidades">Curiosidades</option>
+              <option value="polemica">Polêmica / opinião</option>
+              <option value="comparacao">Comparação (X vs Y)</option>
+            </select></label>
+          <div class="row">
+            <label class="field"><span>Duração</span>
+              <select class="input" id="scDuracao"><option value="30">30 s</option><option value="45" selected>45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></label>
+            <label class="field"><span>Tom</span>
+              <select class="input" id="scTom"><option value="empolgado">Empolgado</option><option value="emocionante">Emocionante</option><option value="informativo">Informativo</option><option value="engracado">Engraçado</option></select></label>
+          </div>
+          <button class="btn-primary wide" id="btnScript"><span data-icon="spark"></span>Gerar roteiro</button>
+        </div>
+        <div id="scriptOut"></div>
       </section>
 
       <section class="tab-page" data-page="tiktok">
         <div class="tt-card">
           <div class="tt-title"><span data-icon="tiktok"></span>Baixar vídeo do TikTok</div>
-          <p class="page-hint">Copie o link do vídeo no TikTok e cole aqui.</p>
-          <input id="ttUrl" class="input" placeholder="https://www.tiktok.com/@.../video/..." spellcheck="false" />
+          <p class="page-hint">Cole um ou vários links (um por linha). Dica: é só copiar o link no TikTok e voltar para o Editor PRO, ele baixa sozinho.</p>
+          <textarea id="ttUrl" class="input" rows="3" placeholder="https://www.tiktok.com/@.../video/..." spellcheck="false"></textarea>
           <button class="btn-primary wide" id="btnTt"><span data-icon="download"></span>Baixar e importar</button>
           <div class="tt-progress" id="ttProgress" hidden>
             <div class="bar"><i id="ttBar"></i></div>
             <span id="ttStatus">Baixando…</span>
           </div>
+          <label class="check"><input type="checkbox" id="ttAuto" /> Baixar sozinho quando eu copiar um link</label>
           <button class="link-btn" id="btnTtFolder"><span data-icon="folder"></span>Abrir pasta de downloads</button>
         </div>
       </section>
@@ -98,6 +136,7 @@
     <aside class="panel right" id="props"></aside>
   </main>
 
+  <div class="tl-resizer" id="tlResizer" title="Arraste para aumentar ou diminuir a linha do tempo"><i></i></div>
   <section class="timeline" id="timeline">
     <div class="tl-toolbar">
       <button class="tool" id="btnSplit" title="Dividir na agulha (S)"><span data-icon="scissors"></span>Dividir</button>
@@ -112,7 +151,7 @@
       <span data-icon="zoomin" class="zicon"></span>
     </div>
     <div class="tl-body">
-      <div class="tl-heads" id="tlHeads"></div>
+      <div class="tl-heads-wrap"><div class="tl-heads" id="tlHeads"></div></div>
       <div class="tl-scroll" id="tlScroll">
         <div class="tl-content" id="tlContent"></div>
       </div>
@@ -129,6 +168,19 @@
           <div class="choice" id="exQuality">
             <button class="opt active" data-q="hd"><b>HD 1080 × 1920</b><small>Melhor qualidade (recomendado)</small></button>
             <button class="opt" data-q="leve"><b>Leve 720 × 1280</b><small>Mais rápido em PC fraco</small></button>
+          </div>
+        </div>
+        <div class="yt-box" id="ytBox">
+          <label class="check"><input type="checkbox" id="ytPost" /> <span data-icon="youtube"></span> Postar no YouTube ao terminar</label>
+          <div class="yt-fields" id="ytFields" hidden>
+            <div class="yt-chan" id="ytChan"></div>
+            <label class="field"><span>Título</span><input class="input" id="ytTitle" maxlength="100" placeholder="Deixe vazio para a IA escrever" /></label>
+            <label class="field"><span>Descrição</span><textarea class="input" id="ytDesc" rows="4"></textarea></label>
+            <label class="field"><span>Tags (separe por vírgula)</span><input class="input" id="ytTags" /></label>
+            <div class="row">
+              <select class="input" id="ytPrivacy"><option value="public">Público</option><option value="unlisted">Não listado</option><option value="private">Privado</option></select>
+              <button class="btn-ghost" id="ytAi"><span data-icon="spark"></span>Gerar com IA</button>
+            </div>
           </div>
         </div>
         <div class="m-actions">
@@ -148,6 +200,10 @@
         <div class="done-icon"><span data-icon="check"></span></div>
         <h2>Vídeo pronto! ⚽</h2>
         <p class="muted path" id="exPath"></p>
+        <div class="yt-result" id="ytResult" hidden>
+          <div class="bar"><i id="ytBar"></i></div>
+          <p class="muted" id="ytStatus"></p>
+        </div>
         <div class="m-actions">
           <button class="btn-ghost" data-close>Fechar</button>
           <button class="btn-ghost" id="exFolder"><span data-icon="folder"></span>Mostrar na pasta</button>
@@ -155,6 +211,25 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <div class="modal-back" id="settingsModal" hidden>
+    <div class="modal wide">
+      <div class="m-head"><h2>Configurações</h2><button class="tbtn icon" data-close title="Fechar"><span data-icon="x"></span></button></div>
+      <div class="set-body" id="settingsBody"></div>
+    </div>
+  </div>
+
+  <div class="dash" id="dash" hidden>
+    <div class="dash-top">
+      <div class="dash-chan" id="dashChan"></div>
+      <div class="seg four" id="dashRange">
+        <button data-d="7">7 dias</button><button data-d="28" class="on">28 dias</button><button data-d="90">90 dias</button><button data-d="365">1 ano</button>
+      </div>
+      <button class="btn-ghost" id="dashReload" title="Atualizar"><span data-icon="redo"></span></button>
+      <button class="btn-ghost" id="dashClose"><span data-icon="x"></span>Fechar</button>
+    </div>
+    <div class="dash-body" id="dashBody"></div>
   </div>
 
   <div class="drop-overlay" id="dropOverlay" hidden><div><span data-icon="upload"></span>Solte para importar</div></div>
@@ -168,6 +243,9 @@
   <script src="js/timeline.js"></script>
   <script src="js/panels.js"></script>
   <script src="js/export.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/ai-ui.js"></script>
+  <script src="js/dashboard.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

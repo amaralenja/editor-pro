@@ -5,6 +5,7 @@ const TEXT_STYLES = {
   nome:     { label: 'Nome do jogador', css: 'tp-nome',     sample: 'NEYMAR JR',      color: '#facc15', colorIs: 'detalhe' },
   verde:    { label: 'Placa verde',     css: 'tp-verde',    sample: 'TOP 5',          color: '#16a34a', colorIs: 'fundo' },
   legenda:  { label: 'Legenda',         css: 'tp-legenda',  sample: 'Ele fez isso aos 17 anos', color: '#ffffff', colorIs: 'texto' },
+  falada:   { label: 'Legenda falada',  css: 'tp-falada',   sample: 'Ele fez isso',   color: '#ffffff', colorIs: 'texto' },
 };
 const SWATCHES = ['#ffffff', '#facc15', '#22c55e', '#16a34a', '#38bdf8', '#ef4444', '#f97316', '#a855f7', '#000000'];
 
@@ -67,30 +68,34 @@ function drawText(ctx, t, W, H) {
   const k = W / 1080;
   const size = Math.max(6, (t.size || 96) * k);
   const color = t.color || st.color;
-  const upper = t.style !== 'legenda';
+  const upper = t.style !== 'legenda' && t.style !== 'falada';
   const text = upper ? String(t.text || '').toUpperCase() : String(t.text || '');
-  if (!text.trim()) return;
+  if (!text.trim()) return null;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   if (t.style === 'titulo') ctx.font = `400 ${size}px Impact, "Arial Black", sans-serif`;
   else if (t.style === 'legenda') ctx.font = `700 ${size}px "Segoe UI", Arial, sans-serif`;
+  else if (t.style === 'falada') ctx.font = `900 ${size}px "Segoe UI Black", "Arial Black", sans-serif`;
   else ctx.font = `900 ${size}px "Arial Black", "Segoe UI", sans-serif`;
-  const boxed = t.style !== 'titulo';
+  const boxed = t.style !== 'titulo' && t.style !== 'falada';
   const padX = size * 0.38;
   const lines = wrapLines(ctx, text, W * 0.86 - (boxed ? padX * 2 : 0));
   const lh = size * (boxed ? 1.42 : 1.12);
   const blockH = lines.length * lh;
   let top = (t.y == null ? 0.2 : t.y) * H - blockH / 2;
   top = clamp(top, -blockH / 2, H - blockH / 2);
-  const cx = W / 2;
+  const cx = (t.x == null ? 0.5 : t.x) * W;
+  let minX = Infinity, maxX = -Infinity;
   lines.forEach((ln, i) => {
     if (!ln) return;
     const y = top + lh * i + lh / 2;
     const w = ctx.measureText(ln).width;
-    if (t.style === 'titulo') {
+    const half = w / 2 + (boxed ? padX + size * 0.15 : size * 0.4);
+    minX = Math.min(minX, cx - half); maxX = Math.max(maxX, cx + half);
+    if (t.style === 'titulo' || t.style === 'falada') {
       ctx.lineJoin = 'round';
-      ctx.lineWidth = size * 0.16;
+      ctx.lineWidth = size * (t.style === 'falada' ? 0.2 : 0.16);
       ctx.strokeStyle = '#000';
       ctx.shadowColor = 'rgba(0,0,0,0.55)';
       ctx.shadowBlur = size * 0.25;
@@ -126,12 +131,28 @@ function drawText(ctx, t, W, H) {
     ctx.fillText(ln, cx, y + size * 0.03);
   });
   ctx.restore();
+  if (minX === Infinity) return null;
+  const m = size * 0.35;
+  return { x: minX, y: top - m, w: maxX - minX, h: blockH + m * 2 };
 }
 
-/* gera o PNG transparente de um texto para a exportação */
+/* gera o PNG transparente de um texto, recortado só na área ocupada (exportação mais leve) */
 function textToPng(t, W, H) {
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
-  drawText(c.getContext('2d'), t, W, H);
-  return c.toDataURL('image/png');
+  const b = drawText(c.getContext('2d'), t, W, H);
+  if (!b) return null;
+  const x = clamp(Math.floor(b.x), 0, W - 1), y = clamp(Math.floor(b.y), 0, H - 1);
+  const w = clamp(Math.ceil(b.x + b.w) - x, 1, W - x), hh = clamp(Math.ceil(b.y + b.h) - y, 1, H - y);
+  const o = document.createElement('canvas');
+  o.width = w; o.height = hh;
+  o.getContext('2d').drawImage(c, x, y, w, hh, 0, 0, w, hh);
+  return { png: o.toDataURL('image/png'), x, y };
+}
+
+/* posição de uma camada (vídeo/foto por cima) no quadro: centro em x·W, y·H, largura scale·W */
+function overlayRect(o, m, W, H) {
+  const ar = m && m.width && m.height ? m.height / m.width : 16 / 9;
+  const w = o.scale * W, h = w * ar;
+  return { x: o.x * W - w / 2, y: o.y * H - h / 2, w, h };
 }

@@ -1,0 +1,112 @@
+// Chamadas à IA (Claude). A chave fica no cofre e só é usada aqui, no processo principal.
+const AnthropicPkg = require('@anthropic-ai/sdk');
+const Anthropic = AnthropicPkg.default || AnthropicPkg;
+const { zodOutputFormat } = require('@anthropic-ai/sdk/helpers/zod');
+const { z } = require('zod');
+const { secure, config } = require('./secure');
+
+const MODEL = 'claude-opus-5-5';
+
+function client() {
+  const key = secure.get('anthropic');
+  if (!key) throw new Error('Configure sua chave da Anthropic em Configurações (ícone de engrenagem)');
+  return new Anthropic({ apiKey: key, maxRetries: 2, timeout: 120000 });
+}
+
+function friendly(e) {
+  if (e instanceof Anthropic.AuthenticationError) return new Error('Chave da Anthropic inválida. Confira em Configurações.');
+  if (e instanceof Anthropic.PermissionDeniedError) return new Error('Sua chave não tem permissão para usar esse modelo.');
+  if (e instanceof Anthropic.RateLimitError) return new Error('Muitos pedidos seguidos para a IA. Espere um pouco e tente de novo.');
+  if (e instanceof Anthropic.BadRequestError) return new Error('A IA recusou o pedido: ' + (e.message || '').slice(0, 200));
+  if (e instanceof Anthropic.APIConnectionError) return new Error('Sem conexão com a IA. Confira sua internet.');
+  if (e instanceof Anthropic.APIError) return new Error(`Erro da IA (${e.status}). Tente de novo.`);
+  return e;
+}
+
+async function parse({ system, user, schema, effort = 'low', maxTokens = 16000 }) {
+  try {
+    const r = await client().messages.parse({
+      model: MODEL,
+      max_tokens: maxTokens,
+      system,
+      output_config: { effort, format: zodOutputFormat(schema) },
+      messages: [{ role: 'user', content: user }],
+    });
+    if (r.stop_reason === 'refusal') throw new Error('A IA não quis gerar esse conteúdo. Tente outro tema.');
+    if (!r.parsed_output) throw new Error('A IA respondeu num formato inesperado. Tente de novo.');
+    return r.parsed_output;
+  } catch (e) { throw friendly(e); }
+}
+
+async function testKey(key) {
+  const c = new Anthropic({ apiKey: key, maxRetries: 1, timeout: 20000 });
+  try { await c.models.retrieve(MODEL); return true; } catch (e) { throw friendly(e); }
+}
+
+/* ---------- roteiro ---------- */
+const ROTEIRO = z.object({
+  titulo: z.string(),
+  gancho: z.string(),
+  blocos: z.array(z.object({ narracao: z.string(), texto_tela: z.string(), visual: z.string() })),
+  final: z.string(),
+  hashtags: z.array(z.string()),
+});
+
+const ROTEIRO_SYSTEM = `Você é roteirista de vídeos curtos verticais (TikTok, Reels, Shorts) de FUTEBOL em português do Brasil.
+Seus vídeos falam de jogadores, lances, histórias e curiosidades, e são feitos para prender a pessoa até o fim.
+
+Como um roteiro bom funciona:
+- GANCHO nos primeiros 2 segundos: uma frase curta que cria curiosidade ou choque (ex.: "Esse jogador foi expulso antes de entrar em campo."). Nada de "Olá", "Fala galera" ou apresentação.
+- Desenvolvimento em blocos curtos: cada bloco é UMA ideia, frases curtas e faladas, linguagem de torcedor, sem palavras difíceis.
+- Ritmo: cada bloco dura de 3 a 6 segundos falado. Conte cerca de 2,7 palavras por segundo para caber na duração pedida.
+- Crie uma virada ou revelação perto do fim (o "porquê" ou o dado mais impressionante).
+- Final curto com chamada para comentar ou seguir, ligada ao tema (ex.: "Você lembra desse gol? Comenta aí.").
+- "texto_tela": no máximo 4 palavras, em caixa alta, o que aparece escrito na tela (nome do jogador, número, ano).
+- "visual": qual imagem/lance mostrar naquele bloco, para o editor saber o que procurar.
+- Fatos: use apenas fatos que você tem certeza. Se não tiver certeza de um número ou data, não invente: fale de forma geral.
+- Hashtags: de 4 a 8, sem espaço, começando com #, incluindo #futebol.`;
+
+async function gerarRoteiro({ tema, formato, duracao, tom }) {
+  const refs = (config.read().styleRefs || '').trim();
+  const user = `Tema: ${tema}
+Formato: ${formato || 'história'}
+Duração alvo: ${duracao || 45} segundos
+Tom: ${tom || 'empolgante'}
+${refs ? `\nExemplos de roteiros que já funcionaram no canal (copie o estilo, o ritmo e o jeito de falar, não o conteúdo):\n<exemplos>\n${refs.slice(0, 20000)}\n</exemplos>` : ''}
+Escreva o roteiro.`;
+  return parse({ system: ROTEIRO_SYSTEM, user, schema: ROTEIRO, effort: 'medium' });
+}
+
+/* ---------- correção das legendas ---------- */
+async function corrigirLegendas(linhas, contexto) {
+  const schema = z.object({ linhas: z.array(z.string()) });
+  const system = `Você revisa legendas automáticas de vídeos de futebol em português do Brasil.
+Corrija ortografia, acentos e principalmente nomes de jogadores, clubes, técnicos e competições que a transcrição escreveu errado.
+Regras: devolva EXATAMENTE a mesma quantidade de linhas, na mesma ordem. Não junte, não divida e não acrescente linhas.
+Mantenha cada linha curta como veio. Pode tirar vírgulas e pontos finais. Não mude o sentido.`;
+  const user = `${contexto ? `Roteiro/assunto do vídeo (para acertar os nomes):\n<roteiro>\n${contexto.slice(0, 8000)}\n</roteiro>\n\n` : ''}Linhas (${linhas.length}):\n${JSON.stringify(linhas)}`;
+  const r = await parse({ system, user, schema, effort: 'low' });
+  return r.linhas.length === linhas.length ? r.linhas : null;
+}
+
+/* ---------- título e descrição para postar ---------- */
+const META = z.object({ titulo: z.string(), descricao: z.string(), tags: z.array(z.string()) });
+async function gerarPostagem({ narrado, roteiro, nome }) {
+  const system = `Você escreve título, descrição e tags de vídeos curtos de futebol para o YouTube Shorts, em português do Brasil.
+- Título: até 90 caracteres, chamativo e verdadeiro, sem caixa alta inteira, pode ter 1 emoji. Termine com #shorts.
+- Descrição: 2 a 4 frases curtas que resumem o que foi narrado e convidam a comentar, depois uma linha em branco e 5 a 8 hashtags (incluindo #futebol e #shorts).
+- Tags: 8 a 15 palavras-chave (jogadores, clubes, competições citados), sem #.
+Baseie-se SOMENTE no que foi narrado e no roteiro. Não invente fatos que não aparecem ali.`;
+  const user = `Nome do projeto: ${nome || '-'}
+${roteiro ? `Roteiro:\n<roteiro>\n${roteiro.slice(0, 8000)}\n</roteiro>\n` : ''}
+O que foi narrado no vídeo (transcrição):
+<narrado>
+${(narrado || '(sem narração)').slice(0, 12000)}
+</narrado>`;
+  const r = await parse({ system, user, schema: META, effort: 'low' });
+  r.titulo = r.titulo.slice(0, 100);
+  r.descricao = r.descricao.slice(0, 4900);
+  return r;
+}
+
+module.exports = { testKey, gerarRoteiro, corrigirLegendas, gerarPostagem };

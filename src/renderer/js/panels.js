@@ -59,11 +59,12 @@ const Library = (() => {
   });
 
   function removeMedia(m) {
-    const used = S.project.video.some((c) => c.mediaId === m.id) || S.project.audio.some((a) => a.mediaId === m.id);
+    const used = [S.project.video, S.project.audio, S.project.overlays].some((l) => l.some((c) => c.mediaId === m.id));
     if (used && !confirm(`"${m.name}" está na linha do tempo. Remover da biblioteca e da linha do tempo?`)) return;
     Preview.release(m.id);
     S.project.video = S.project.video.filter((c) => c.mediaId !== m.id);
     S.project.audio = S.project.audio.filter((a) => a.mediaId !== m.id);
+    S.project.overlays = S.project.overlays.filter((a) => a.mediaId !== m.id);
     delete S.project.media[m.id];
     delete S.status[m.id];
     if (S.sel && !findItem(S.sel)) S.sel = null;
@@ -173,29 +174,63 @@ function showTab(name) {
 
 /* ---------- TikTok ---------- */
 (() => {
-  const input = $('#ttUrl'), btn = $('#btnTt'), prog = $('#ttProgress'), bar = $('#ttBar'), status = $('#ttStatus');
-  let busy = false;
+  const input = $('#ttUrl'), btn = $('#btnTt'), prog = $('#ttProgress'), bar = $('#ttBar'), status = $('#ttStatus'), auto = $('#ttAuto');
+  const queue = [], seen = new Set();
+  let busy = false, label = '';
   window.api.onTiktokProgress(({ pct, msg }) => {
     bar.style.width = pct + '%';
-    status.textContent = msg || `Baixando… ${Math.round(pct)}%`;
+    status.textContent = label + (msg || `Baixando… ${Math.round(pct)}%`);
   });
-  async function go() {
+  const linksIn = (txt) => (String(txt).match(/https?:\/\/[^\s"'<>]+/g) || []).filter((u) => /tiktok\.com\//i.test(u));
+  function enqueue(urls) {
+    let n = 0;
+    for (const u of urls) if (!queue.includes(u)) { queue.push(u); n++; }
+    if (n) run();
+    return n;
+  }
+  async function run() {
     if (busy) return;
-    const url = input.value.trim();
-    if (!url) { input.focus(); toast('Cole o link do vídeo do TikTok'); return; }
-    busy = true; btn.disabled = true; prog.hidden = false; bar.style.width = '0%'; status.textContent = 'Conectando…';
-    const r = await window.api.tiktok(url);
-    busy = false; btn.disabled = false;
-    if (!r.ok) { prog.hidden = true; toast(r.error, 'err'); return; }
-    bar.style.width = '100%'; status.textContent = 'Pronto! Importando…';
+    busy = true; btn.disabled = true; prog.hidden = false;
+    let ok = 0;
+    while (queue.length) {
+      const url = queue[0];
+      const left = queue.length;
+      label = left > 1 ? `(${left} na fila) ` : '';
+      bar.style.width = '0%'; status.textContent = label + 'Conectando…';
+      const r = await window.api.tiktok(url);
+      queue.shift();
+      if (!r.ok) { toast(r.error, 'err'); continue; }
+      seen.add(url);
+      status.textContent = label + 'Pronto! Importando…';
+      await Library.importPaths([r.data]);
+      ok++;
+    }
+    busy = false; btn.disabled = false; prog.hidden = true;
+    if (ok) { showTab('media'); toast(ok > 1 ? `${ok} vídeos do TikTok baixados e importados ⚽` : 'Vídeo do TikTok baixado e importado ⚽', 'ok'); }
+  }
+  function go() {
+    const urls = linksIn(input.value);
+    if (!urls.length) { input.focus(); toast('Cole o link do vídeo do TikTok'); return; }
     input.value = '';
-    await Library.importPaths([r.data]);
-    prog.hidden = true;
-    showTab('media');
-    toast('Vídeo do TikTok baixado e importado ⚽', 'ok');
+    enqueue(urls);
   }
   btn.addEventListener('click', go);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+
+  // link copiado no navegador: baixa sozinho (ou pergunta)
+  window.api.settingsGet().then((r) => { if (r.ok) auto.checked = r.data.autoTikTok; });
+  auto.addEventListener('change', () => window.api.settingsSet({ autoTikTok: auto.checked }));
+  window.api.onTiktokClipboard((d) => {
+    const url = typeof d === 'string' ? d.trim() : d?.url;
+    if (!url || seen.has(url) || queue.includes(url)) return;
+    if (auto.checked) { enqueue([url]); toast('Link do TikTok copiado · baixando para a biblioteca…'); return; }
+    seen.add(url);
+    const t = h('div', { class: 'toast', style: { pointerEvents: 'auto', display: 'flex', gap: '10px', alignItems: 'center' } },
+      'Link do TikTok copiado.',
+      h('button', { class: 'btn-primary', style: { height: '30px' }, onclick: () => { seen.delete(url); enqueue([url]); t.remove(); } }, 'Baixar'));
+    $('#toasts').append(t);
+    setTimeout(() => t.remove(), 9000);
+  });
   $('#btnTtFolder').addEventListener('click', async () => {
     const r = await window.api.appInfo();
     if (r.ok) window.api.openPath(r.data.dlDir);
@@ -246,6 +281,7 @@ const Props = (() => {
     if (!it) return renderEmpty();
     if (S.sel.type === 'video') return renderVideo(it);
     if (S.sel.type === 'audio') return renderAudio(it);
+    if (S.sel.type === 'overlay') return renderOverlay(it);
     return renderText(it);
   }
 
@@ -295,8 +331,29 @@ const Props = (() => {
     box.append(slider({ label: 'Volume', min: 0, max: 2, step: 0.01, value: a.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { a.volume = v; } }));
     box.append(slider({ label: 'Aumentar aos poucos (início)', min: 0, max: 5, step: 0.1, value: a.fadeIn, fmt: sec, onInput: (v) => { a.fadeIn = v; } }));
     box.append(slider({ label: 'Abaixar aos poucos (fim)', min: 0, max: 5, step: 0.1, value: a.fadeOut, fmt: sec, onInput: (v) => { a.fadeOut = v; } }));
-    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Trilha'), seg([[0, 'Áudio 1'], [1, 'Áudio 2']], a.lane, (v) => { a.lane = v; commit(); })));
+    const lanes = Array.from({ length: S.project.tracks.audio }, (_, i) => [i, 'Áudio ' + (i + 1)]);
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Trilha'), seg(lanes, a.lane, (v) => { a.lane = v; commit(); }, lanes.length > 2 ? 'three' : '')));
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Começa em', h('b', {}, fmt(a.start))), h('div', { class: 'p-label' }, 'Duração', h('b', {}, fmtShort(a.dur)))));
+    box.append(actions());
+  }
+
+  function renderOverlay(o) {
+    const m = media(o.mediaId);
+    box.append(headFor(m, m.name, 'Camada por cima do vídeo'));
+    box.append(h('div', { class: 'tipbox' }, 'Arraste a camada na tela do celular para mudar de lugar. Use a roda do mouse em cima dela para mudar o tamanho.'));
+    box.append(slider({ label: 'Tamanho', min: 0.05, max: 1.5, step: 0.01, value: o.scale, fmt: pct, onInput: (v) => { o.scale = v; } }));
+    box.append(slider({ label: 'Posição horizontal', min: 0, max: 1, step: 0.005, value: o.x, fmt: pct, onInput: (v) => { o.x = v; } }));
+    box.append(slider({ label: 'Posição vertical', min: 0, max: 1, step: 0.005, value: o.y, fmt: pct, onInput: (v) => { o.y = v; } }));
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'row' },
+      h('button', { class: 'btn-ghost', onclick: () => { o.x = 0.5; o.y = 0.5; o.scale = 1; commit(); Preview.refresh(); } }, icon('center'), 'Tela cheia'),
+      h('button', { class: 'btn-ghost', onclick: () => { o.x = 0.5; commit(); Preview.refresh(); } }, 'Centralizar'))));
+    if (m.kind === 'video' && m.hasAudio) box.append(slider({ label: 'Volume da camada', min: 0, max: 2, step: 0.01, value: o.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { o.volume = v; } }));
+    if (m.kind === 'image') {
+      const inp = h('input', { class: 'input num', type: 'number', min: 0.3, max: 600, step: 0.5, value: o.dur.toFixed(1) });
+      inp.addEventListener('change', () => { o.dur = clamp(+inp.value || 3, 0.3, 600); commit(); });
+      box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração (segundos)'), inp));
+    }
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Começa em', h('b', {}, fmt(o.start))), h('div', { class: 'p-label' }, 'Duração', h('b', {}, fmtShort(o.dur)))));
     box.append(actions());
   }
 
@@ -329,6 +386,8 @@ const Props = (() => {
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Posição'),
       seg([[0.15, 'Topo'], [0.5, 'Meio'], [0.75, 'Embaixo']], [0.15, 0.5, 0.75].find((v) => Math.abs(v - t.y) < 0.01), (v) => { t.y = v; commit(); Preview.refresh(); }, 'three')));
     box.append(slider({ label: 'Ajuste fino da altura', min: 0.03, max: 0.97, step: 0.005, value: t.y, fmt: (v) => Math.round(v * 100) + '%', onInput: (v) => { t.y = v; } }));
+    box.append(slider({ label: 'Posição horizontal', min: 0.1, max: 0.9, step: 0.005, value: t.x ?? 0.5, fmt: (v) => (Math.abs(v - 0.5) < 0.006 ? 'centro' : Math.round(v * 100) + '%'), onInput: (v) => { t.x = v; } }));
+    if (t.auto) box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => Captions.applyToAll(t) }, icon('cc'), 'Aplicar este visual em todas as legendas')));
     const inp = h('input', { class: 'input num', type: 'number', min: 0.3, max: 600, step: 0.5, value: t.dur.toFixed(1) });
     inp.addEventListener('change', () => { t.dur = clamp(+inp.value || 3, 0.3, 600); commit(); });
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração (segundos)'), inp));
@@ -337,5 +396,6 @@ const Props = (() => {
 
   on('select', render);
   on('change', render);
+  on('props', render);
   return { render };
 })();

@@ -4,41 +4,66 @@ const Timeline = (() => {
   const content = $('#tlContent');
   const heads = $('#tlHeads');
   const RULER = 26, GAP = 3;
-  const LANES = [
-    { key: 'text1', type: 'text', lane: 1, h: 28, label: 'Texto 2', icon: 'text' },
-    { key: 'text0', type: 'text', lane: 0, h: 28, label: 'Texto 1', icon: 'text' },
-    { key: 'video', type: 'video', lane: 0, h: 62, label: 'Vídeo', icon: 'film' },
-    { key: 'audio0', type: 'audio', lane: 0, h: 42, label: 'Áudio 1', icon: 'music' },
-    { key: 'audio1', type: 'audio', lane: 1, h: 42, label: 'Áudio 2', icon: 'music' },
-  ];
-  let y = RULER + GAP;
-  for (const l of LANES) { l.top = y; y += l.h + GAP; }
+  const KIND = {
+    text: { h: 28, label: 'Texto', icon: 'text' },
+    overlay: { h: 46, label: 'Camada', icon: 'layers' },
+    audio: { h: 42, label: 'Áudio', icon: 'music' },
+  };
+  let LANES = [], contentH = 0;
+  // de cima para baixo: textos, camadas, vídeo principal, áudios (como no CapCut)
+  function buildLanes() {
+    const tr = S.project.tracks;
+    LANES = [];
+    for (let i = tr.text - 1; i >= 0; i--) LANES.push({ key: 'text' + i, type: 'text', lane: i, ...KIND.text, label: 'Texto ' + (i + 1), add: i === tr.text - 1 });
+    for (let i = tr.overlay - 1; i >= 0; i--) LANES.push({ key: 'overlay' + i, type: 'overlay', lane: i, ...KIND.overlay, label: 'Camada ' + (i + 1), add: i === tr.overlay - 1 });
+    LANES.push({ key: 'video', type: 'video', lane: 0, h: 62, label: 'Vídeo', icon: 'film' });
+    for (let i = 0; i < tr.audio; i++) LANES.push({ key: 'audio' + i, type: 'audio', lane: i, ...KIND.audio, label: 'Áudio ' + (i + 1), add: i === tr.audio - 1 });
+    let y = RULER + GAP;
+    for (const l of LANES) { l.top = y; y += l.h + GAP; }
+    contentH = y + 8;
+    heads.innerHTML = '';
+    heads.style.height = contentH + 'px';
+    for (const l of LANES) {
+      const e = h('div', { class: 'thead ' + l.type, style: { top: l.top + 'px', height: l.h + 'px' } }, icon(l.icon), h('span', { class: 'tl-label' }, l.label));
+      if (l.add) {
+        const b = h('button', { class: 'tadd', title: `Adicionar trilha de ${KIND[l.type].label.toLowerCase()}` }, icon('plus'));
+        b.addEventListener('click', () => addTrack(l.type));
+        e.append(b);
+      }
+      heads.append(e);
+    }
+  }
+  function addTrack(type) {
+    const max = { text: 12, overlay: 8, audio: 8 }[type];
+    if (S.project.tracks[type] >= max) return toast('Limite de trilhas atingido');
+    S.project.tracks[type]++;
+    commit();
+  }
   const laneOf = (type, lane) => LANES.find((l) => l.type === type && (type === 'video' || l.lane === lane));
   const laneAtY = (yy) => LANES.find((l) => yy >= l.top - GAP / 2 && yy < l.top + l.h + GAP / 2) || null;
-
-  // cabeçalhos
-  for (const l of LANES) {
-    const e = h('div', { class: 'thead ' + l.type, style: { position: 'absolute', top: l.top + 'px', height: l.h + 'px' } }, icon(l.icon), l.label);
-    heads.append(e);
-  }
-  heads.style.position = 'relative';
-  heads.style.paddingTop = '0';
+  scroll.addEventListener('scroll', () => {
+    heads.style.transform = `translateY(${-scroll.scrollTop}px)`;
+    const r = content.querySelector('.ruler');
+    if (r) r.style.top = scroll.scrollTop + 'px';
+  });
 
   let playheadEl = null, snapEl = null, markEl = null;
   let drag = null;
 
   const px = (t) => t * S.pps;
   const timeAtClientX = (cx) => (cx - scroll.getBoundingClientRect().left + scroll.scrollLeft) / S.pps;
-  const yAtClientY = (cy) => cy - scroll.getBoundingClientRect().top;
+  const yAtClientY = (cy) => cy - scroll.getBoundingClientRect().top + scroll.scrollTop;
 
   /* ---------- desenho ---------- */
   function render() {
     const end = projectEnd();
     const width = Math.max(scroll.clientWidth, px(end + 15));
+    buildLanes();
     content.style.width = width + 'px';
+    content.style.height = Math.max(contentH, scroll.clientHeight) + 'px';
     content.innerHTML = '';
     // régua
-    const ruler = h('div', { class: 'ruler' });
+    const ruler = h('div', { class: 'ruler', style: { top: scroll.scrollTop + 'px' } });
     const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120];
     const step = steps.find((s) => s * S.pps >= 70) || 120;
     const total = width / S.pps;
@@ -55,6 +80,7 @@ const Timeline = (() => {
     if (!S.project.video.length) laneOf('video').el.append(h('div', { class: 'lane-hint' }, 'Arraste vídeos e fotos para cá'));
     if (!S.project.audio.length) laneOf('audio', 0).el.append(h('div', { class: 'lane-hint' }, 'Arraste músicas e narração para cá'));
     if (!S.project.texts.length) laneOf('text', 0).el.append(h('div', { class: 'lane-hint' }, 'Adicione textos pela aba "Textos"'));
+    if (!S.project.overlays.length) laneOf('overlay', 0).el.append(h('div', { class: 'lane-hint' }, 'Arraste aqui para pôr um vídeo/foto por cima'));
 
     // vídeo
     const lay = videoLayout();
@@ -78,12 +104,20 @@ const Timeline = (() => {
       }
       if (a.fadeIn) el.append(h('div', { class: 'fade in', style: { width: px(Math.min(a.fadeIn, a.dur)) + 'px' } }));
       if (a.fadeOut) el.append(h('div', { class: 'fade out', style: { width: px(Math.min(a.fadeOut, a.dur)) + 'px' } }));
-      laneOf('audio', a.lane).el.append(el);
+      laneOf('audio', a.lane)?.el.append(el);
+    }
+    // camadas por cima do vídeo
+    for (const o of S.project.overlays) {
+      const m = media(o.mediaId);
+      if (!m) continue;
+      const el = clipEl('overlay', o, 'overlay', o.start, o.dur, m.name);
+      if (m.thumb) el.style.backgroundImage = `url("${fileUrl(m.thumb)}")`;
+      laneOf('overlay', o.lane)?.el.append(el);
     }
     // textos
     for (const t of S.project.texts) {
-      const el = clipEl('text', t, 'text', t.start, t.dur, t.text.replace(/\n/g, ' ') || 'Texto');
-      laneOf('text', t.lane).el.append(el);
+      const el = clipEl('text', t, 'text' + (t.auto ? ' auto' : ''), t.start, t.dur, t.text.replace(/\n/g, ' ') || 'Texto');
+      laneOf('text', t.lane)?.el.append(el);
     }
     playheadEl = h('div', { class: 'playhead' });
     content.append(playheadEl);
@@ -124,6 +158,7 @@ const Timeline = (() => {
     }
     for (const a of S.project.audio) if (a.id !== excludeId) pts.push(a.start, a.start + a.dur);
     for (const t of S.project.texts) if (t.id !== excludeId) pts.push(t.start, t.start + t.dur);
+    for (const o of S.project.overlays) if (o.id !== excludeId) pts.push(o.start, o.start + o.dur);
     return pts;
   }
   function snapTime(t, excludeId) {
@@ -232,7 +267,7 @@ const Timeline = (() => {
         const s = snapTime(ne, item.id); if (s.hit) { ne = s.t; showSnap(ne); }
         item.out = clamp(o.in + (ne - drag.start), o.in + 0.2, m.duration);
       }
-    } else if (drag.type === 'audio') {
+    } else if (drag.type === 'audio' || (drag.type === 'overlay' && m.kind === 'video')) {
       if (drag.mode === 'trim-l') {
         let ns = o.start + dt;
         const s = snapTime(ns, item.id); if (s.hit) { ns = s.t; showSnap(ns); }
@@ -245,7 +280,7 @@ const Timeline = (() => {
         const s = snapTime(ne, item.id); if (s.hit) { ne = s.t; showSnap(ne); }
         item.dur = clamp(ne - o.start, 0.2, m.duration - o.in);
       }
-    } else if (drag.type === 'text') {
+    } else if (drag.type === 'text' || drag.type === 'overlay') {
       if (drag.mode === 'trim-l') {
         let ns = o.start + dt;
         const s = snapTime(ns, item.id); if (s.hit) { ns = s.t; showSnap(ns); }
@@ -294,7 +329,8 @@ const Timeline = (() => {
       const off = e.clientX - scroll.getBoundingClientRect().left;
       setZoom(S.pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
       scroll.scrollLeft = t * S.pps - off;
-    } else scroll.scrollLeft += e.deltaY + e.deltaX;
+    } else if (e.shiftKey) scroll.scrollTop += e.deltaY;
+    else scroll.scrollLeft += e.deltaY + e.deltaX;
   }, { passive: false });
 
   function setZoom(v) {
@@ -309,6 +345,10 @@ const Timeline = (() => {
     if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
     const t = Math.max(0, timeAtClientX(cx));
     const l = laneAtY(yAtClientY(cy));
+    if (l && l.type === 'overlay' && (m.kind === 'video' || m.kind === 'image')) {
+      let st = t; const s = snapTime(st, null); if (s.hit) st = s.t;
+      return { kind: 'overlay', lane: l.lane, start: st };
+    }
     if (m.kind === 'audio' || (l && l.type === 'audio' && m.kind === 'video' && m.hasAudio)) {
       const lane = l && l.type === 'audio' ? l.lane : 0;
       let st = t; const s = snapTime(st, null); if (s.hit) st = s.t;
@@ -326,7 +366,7 @@ const Timeline = (() => {
     hideMark();
     if (!tg) return null;
     if (tg.kind === 'video') { laneOf('video').el.classList.add('drop'); showMark(tg.time, laneOf('video')); }
-    else { laneOf('audio', tg.lane).el.classList.add('drop'); showMark(tg.start, laneOf('audio', tg.lane)); }
+    else { const l = laneOf(tg.kind, tg.lane); l.el.classList.add('drop'); showMark(tg.start, l); }
     return tg;
   }
   function dragEnd() { LANES.forEach((l) => l.el && l.el.classList.remove('drop')); hideMark(); }
@@ -335,6 +375,7 @@ const Timeline = (() => {
     dragEnd();
     if (!tg) return false;
     if (tg.kind === 'video') Actions.addVideo(m, tg.index);
+    else if (tg.kind === 'overlay') Actions.addOverlay(m, tg.lane, tg.start);
     else Actions.addAudio(m, tg.lane, tg.start);
     return true;
   }
@@ -344,7 +385,7 @@ const Timeline = (() => {
   on('time', updatePlayhead);
   window.addEventListener('resize', debounce(render, 100));
 
-  return { render, setZoom, dragOver, drop, dragEnd };
+  return { render, setZoom, dragOver, drop, dragEnd, addTrack };
 })();
 
 /* ---------- ações de edição ---------- */
@@ -362,6 +403,15 @@ const Actions = {
     commit(); emit('select');
     Preview.refresh();
   },
+  addOverlay(m, lane = 0, start = null) {
+    if (!isReady(m.id)) { toast('Espere o arquivo terminar de carregar'); return; }
+    if (start == null) start = S.playhead;
+    const o = { id: uid(), mediaId: m.id, lane, start, in: 0, dur: m.kind === 'image' ? 3 : m.duration, x: 0.5, y: 0.3, scale: 0.6, volume: 0 };
+    S.project.overlays.push(o);
+    S.sel = { type: 'overlay', id: o.id };
+    commit(); emit('select');
+    Preview.refresh();
+  },
   addAudio(m, lane = 0, start = null) {
     if (!isReady(m.id)) { toast('Espere o arquivo terminar de carregar'); return; }
     if (!m.hasAudio && m.kind !== 'audio') { toast('Esse arquivo não tem som'); return; }
@@ -376,11 +426,16 @@ const Actions = {
   },
   addText(style) {
     const t0 = S.playhead;
-    const busy0 = S.project.texts.some((t) => t.lane === 0 && t0 >= t.start && t0 < t.start + t.dur);
+    const busy = (ln) => S.project.texts.some((t) => t.lane === ln && t0 < t.start + t.dur && t0 + 3 > t.start);
+    let lane = 0;
+    while (busy(lane) && lane < S.project.tracks.text) lane++;
+    if (lane >= S.project.tracks.text) S.project.tracks.text = Math.min(12, lane + 1);
+    lane = Math.min(lane, 11);
     const st = TEXT_STYLES[style];
     const t = {
-      id: uid(), lane: busy0 ? 1 : 0, start: t0, dur: 3, text: st.sample, style,
-      size: style === 'titulo' ? 120 : style === 'legenda' ? 62 : 78, color: '', y: style === 'legenda' ? 0.7 : style === 'nome' ? 0.62 : 0.18,
+      id: uid(), lane, start: t0, dur: 3, text: st.sample, style, x: 0.5,
+      size: style === 'titulo' ? 120 : style === 'legenda' ? 62 : style === 'falada' ? 74 : 78, color: '',
+      y: style === 'legenda' || style === 'falada' ? 0.7 : style === 'nome' ? 0.62 : 0.18,
     };
     S.project.texts.push(t);
     S.sel = { type: 'text', id: t.id };
@@ -416,6 +471,11 @@ const Actions = {
       const b = { ...it, id: uid(), start: t, in: it.in + rel, dur: it.dur - rel, fadeIn: 0 };
       it.dur = rel; it.fadeOut = 0;
       S.project.audio.push(b);
+    } else if (target.type === 'overlay') {
+      const rel = t - it.start;
+      const b = { ...it, id: uid(), start: t, in: media(it.mediaId).kind === 'image' ? 0 : it.in + rel, dur: it.dur - rel };
+      it.dur = rel;
+      S.project.overlays.push(b);
     } else {
       const rel = t - it.start;
       const b = { ...it, id: uid(), start: t, dur: it.dur - rel };

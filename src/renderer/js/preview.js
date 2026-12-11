@@ -15,6 +15,8 @@ const Preview = (() => {
   });
   const images = {};
   const audios = {};
+  const ovs = {};      // camada id -> <video>
+  let boxes = [];      // áreas clicáveis do último quadro (textos e camadas)
   let playing = false, t0 = 0, perf0 = 0, dirty = true;
 
   const now = () => (playing ? t0 + (performance.now() - perf0) / 1000 : S.playhead);
@@ -106,6 +108,35 @@ const Preview = (() => {
       else if (Math.abs(el.currentTime - local) > 0.3) el.currentTime = local;
     }
     for (const id of Object.keys(audios)) if (!live.has(id)) { audios[id].pause(); audios[id].removeAttribute('src'); audios[id].load(); delete audios[id]; }
+    // camadas de vídeo
+    const liveO = new Set();
+    for (const o of S.project.overlays) {
+      const m = media(o.mediaId);
+      if (!m || m.kind !== 'video' || !isReady(o.mediaId)) continue;
+      const near = t >= o.start - 1.5 && t < o.start + o.dur;
+      if (!near) continue;
+      liveO.add(o.id);
+      let v = ovs[o.id];
+      const src = fileUrl(mediaSrc(m));
+      if (!v) {
+        v = document.createElement('video'); v.preload = 'auto'; v.playsInline = true;
+        v.addEventListener('seeked', () => { dirty = true; }); v.addEventListener('loadeddata', () => { dirty = true; });
+        pool.append(v); ovs[o.id] = v;
+      }
+      if (v.__src !== src) { v.__src = src; v.src = src; }
+      const local = o.in + clamp(t - o.start, 0, o.dur);
+      v.volume = clamp(o.volume ?? 1, 0, 1);
+      const active = t >= o.start && t < o.start + o.dur;
+      if (v.readyState < 1) continue;
+      if (playing && active) {
+        if (v.paused) { v.currentTime = local; v.play().catch(() => {}); }
+        else if (Math.abs(v.currentTime - local) > 0.35) v.currentTime = local;
+      } else {
+        if (!v.paused) v.pause();
+        if (forceSeek || Math.abs(v.currentTime - local) > 0.04) v.currentTime = local;
+      }
+    }
+    for (const id of Object.keys(ovs)) if (!liveO.has(id)) { ovs[id].pause(); ovs[id].removeAttribute('src'); ovs[id].load(); ovs[id].remove(); delete ovs[id]; }
     return { cur, curEl };
   }
 
@@ -135,8 +166,25 @@ const Preview = (() => {
     } else {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     }
+    boxes = [];
+    for (const o of [...S.project.overlays].sort((a, b) => a.lane - b.lane)) {
+      if (!(t >= o.start && t < o.start + o.dur)) continue;
+      const m = media(o.mediaId);
+      if (!m) continue;
+      const r = overlayRect(o, m, W, H);
+      let src = null, sw = 0, sh = 0;
+      if (m.kind === 'image') { const im = image(m); if (im.complete && im.naturalWidth) { src = im; sw = im.naturalWidth; sh = im.naturalHeight; } }
+      else { const v = ovs[o.id]; if (v && v.readyState >= 2 && v.videoWidth) { src = v; sw = v.videoWidth; sh = v.videoHeight; } }
+      if (src) { ctx.imageSmoothingQuality = 'medium'; ctx.drawImage(src, r.x, r.y, r.w, r.w * sh / sw); }
+      boxes.push({ type: 'overlay', id: o.id, ...r });
+    }
     for (const tx of [...S.project.texts].sort((a, b) => a.lane - b.lane)) {
-      if (t >= tx.start && t < tx.start + tx.dur) drawText(ctx, tx, W, H);
+      if (t >= tx.start && t < tx.start + tx.dur) { const b = drawText(ctx, tx, W, H); if (b) boxes.push({ type: 'text', id: tx.id, ...b }); }
+    }
+    // contorno do item selecionado (só na prévia, não sai no vídeo)
+    if (!playing && S.sel) {
+      const b = boxes.find((x) => x.id === S.sel.id);
+      if (b) { ctx.save(); ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.restore(); }
     }
     return true;
   }
@@ -166,6 +214,7 @@ const Preview = (() => {
     S.playhead = now(); playing = false;
     for (const v of vids) v.pause();
     for (const a of Object.values(audios)) a.pause();
+    for (const v of Object.values(ovs)) v.pause();
     dirty = true;
     emit('play', false);
   }
@@ -177,6 +226,44 @@ const Preview = (() => {
     sync(t, true);
     emit('time');
   }
+  /* arrastar texto/camada direto na tela do celular; roda do mouse muda o tamanho */
+  let pdrag = null;
+  const toCanvas = (e) => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const p = toCanvas(e);
+    const hit = [...boxes].reverse().find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+    if (!hit) return;
+    if (playing) pause();
+    if (!S.sel || S.sel.id !== hit.id) select({ type: hit.type, id: hit.id });
+    const it = findItem({ type: hit.type, id: hit.id });
+    if (!it) return;
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    pdrag = { it, p0: p, x0: it.x ?? 0.5, y0: it.y ?? 0.5, moved: false };
+    canvas.style.cursor = 'grabbing';
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const p = toCanvas(e);
+    if (!pdrag) { canvas.style.cursor = boxes.some((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) ? 'grab' : ''; return; }
+    let nx = pdrag.x0 + (p.x - pdrag.p0.x) / W, ny = pdrag.y0 + (p.y - pdrag.p0.y) / H;
+    if (Math.abs(nx - 0.5) < 0.015) nx = 0.5; // gruda no centro
+    pdrag.it.x = clamp(nx, -0.2, 1.2); pdrag.it.y = clamp(ny, -0.2, 1.2);
+    pdrag.moved = true; dirty = true;
+  });
+  const endP = () => { if (pdrag) { const m = pdrag.moved; pdrag = null; canvas.style.cursor = ''; if (m) commit(); } };
+  canvas.addEventListener('pointerup', endP);
+  canvas.addEventListener('pointercancel', endP);
+  const commitSoon = debounce(() => commit(), 400);
+  canvas.addEventListener('wheel', (e) => {
+    const it = findItem(S.sel);
+    if (!it || (S.sel.type !== 'text' && S.sel.type !== 'overlay')) return;
+    e.preventDefault();
+    const k = e.deltaY < 0 ? 1.06 : 1 / 1.06;
+    if (S.sel.type === 'overlay') it.scale = clamp(it.scale * k, 0.05, 3);
+    else it.size = clamp(it.size * k, 20, 300);
+    dirty = true; emit('props'); commitSoon();
+  }, { passive: false });
+
   return {
     play, pause, seek,
     toggle: () => (playing ? pause() : play()),

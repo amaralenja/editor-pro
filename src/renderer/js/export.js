@@ -14,7 +14,7 @@ const Exporter = (() => {
 
   function open() {
     if (!S.project.video.length) { toast('Coloque pelo menos um vídeo ou foto na linha do tempo'); return; }
-    const notReady = S.project.video.concat(S.project.audio).map((c) => S.status[c.mediaId]).find((s) => s && s.state !== 'ready');
+    const notReady = S.project.video.concat(S.project.audio, S.project.overlays).map((c) => S.status[c.mediaId]).find((s) => s && s.state !== 'ready');
     if (notReady) { toast(notReady.state === 'missing' ? 'Tem arquivo que não foi encontrado no PC. Remova ou importe de novo.' : 'Espere os arquivos terminarem de carregar', 'err'); return; }
     Preview.pause();
     const base = (S.project.name && S.project.name !== 'Projeto sem nome' ? S.project.name : 'video-futebol')
@@ -23,12 +23,84 @@ const Exporter = (() => {
     $('#exName').value = `${base}-${String(d.getDate()).padStart(2, '0')}${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
     view('setup');
     modal.hidden = false;
+    prepYt();
   }
+
+  /* ---------- YouTube (Zernio) ---------- */
+  let ytChannel = null;
+  const ytPost = $('#ytPost'), ytFields = $('#ytFields');
+  ytPost.addEventListener('change', () => { ytFields.hidden = !ytPost.checked; if (ytPost.checked) checkYt(); });
+  async function prepYt() {
+    const p = S.project.post || {};
+    $('#ytTitle').value = p.titulo || '';
+    $('#ytDesc').value = p.descricao || '';
+    $('#ytTags').value = (p.tags || []).join(', ');
+    $('#ytPrivacy').value = p.privacidade || 'public';
+    ytFields.hidden = !ytPost.checked;
+    if (ytPost.checked) checkYt();
+  }
+  async function checkYt() {
+    const box = $('#ytChan');
+    const st = await Settings.get();
+    if (!st.zernio) { box.innerHTML = ''; box.append('Falta conectar o YouTube. ', h('a', { href: '#', style: { color: 'var(--green)' }, onclick: (e) => { e.preventDefault(); Settings.open(); } }, 'Abrir Configurações')); ytChannel = null; return; }
+    box.textContent = 'Carregando canal…';
+    const r = await window.api.ytChannels();
+    if (!r.ok) { box.textContent = r.error; ytChannel = null; return; }
+    ytChannel = r.data.list.find((c) => c.id === r.data.selected) || null;
+    box.textContent = ytChannel ? `Vai postar em: ${ytChannel.name}` : 'Nenhum canal conectado. Conecte em Configurações.';
+  }
+  function saveMeta() {
+    S.project.post = {
+      titulo: $('#ytTitle').value.trim(), descricao: $('#ytDesc').value.trim(),
+      tags: $('#ytTags').value.split(',').map((x) => x.trim()).filter(Boolean), privacidade: $('#ytPrivacy').value,
+    };
+    autosave();
+    return S.project.post;
+  }
+  async function aiMeta() {
+    const st = await Settings.get();
+    if (!st.anthropic) { toast('Coloque sua chave da Anthropic em Configurações'); return null; }
+    const narr = narratedText();
+    if (!narr && !scriptText()) toast('Dica: rode a legenda automática antes, assim a IA lê o que foi narrado');
+    const r = await window.api.aiPostagem({ narrado: narr, roteiro: scriptText(), nome: S.project.name });
+    if (!r.ok) { toast(r.error, 'err'); return null; }
+    $('#ytTitle').value = r.data.titulo; $('#ytDesc').value = r.data.descricao; $('#ytTags').value = r.data.tags.join(', ');
+    return saveMeta();
+  }
+  $('#ytAi').addEventListener('click', async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = 'Escrevendo…';
+    await aiMeta();
+    b.disabled = false; b.lastChild.textContent = 'Gerar com IA';
+  });
+  ['#ytTitle', '#ytDesc', '#ytTags', '#ytPrivacy'].forEach((s) => $(s).addEventListener('change', saveMeta));
+
+  async function postYt(file) {
+    const res = $('#ytResult'), bar = $('#ytBar'), stt = $('#ytStatus');
+    res.hidden = false; bar.style.width = '0%';
+    let meta = saveMeta();
+    if (!meta.titulo) { stt.textContent = 'IA escrevendo título e descrição…'; meta = (await aiMeta()) || meta; }
+    if (!meta.titulo) meta.titulo = S.project.name;
+    stt.textContent = 'Enviando para o YouTube…';
+    running = true;
+    const r = await window.api.ytUpload(file, { ...meta, accountId: ytChannel?.id });
+    running = false;
+    if (!r.ok) { stt.textContent = '❌ ' + r.error; return; }
+    bar.style.width = '100%';
+    stt.innerHTML = '';
+    if (r.data.url) stt.append('✅ Postado! ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); window.api.openExternal(r.data.url); } }, r.data.url));
+    else stt.append('✅ Enviado! O YouTube ainda está processando; o link aparece no seu canal em alguns minutos.');
+  }
+  window.api.onYtProgress(({ pct, stage }) => {
+    $('#ytBar').style.width = (pct || 0) + '%';
+    if (stage) $('#ytStatus').textContent = `${stage} ${Math.round(pct || 0)}%`;
+  });
 
   async function go() {
     const name = ($('#exName').value || 'video').replace(/[\\/:*?"<>|]/g, '').trim() + '.mp4';
     const pick = await window.api.chooseExport(name);
     if (!pick.ok || !pick.data) return;
+    if (ytPost.checked && !ytChannel) { toast('Conecte um canal do YouTube em Configurações ou desmarque a postagem', 'err'); return; }
+    saveMeta();
     const job = buildJob(pick.data, quality);
     view('progress');
     setPct(0, 'Preparando…');
@@ -43,7 +115,9 @@ const Exporter = (() => {
     }
     lastOut = r.data;
     $('#exPath').textContent = lastOut;
+    $('#ytResult').hidden = true;
     view('done');
+    if (ytPost.checked && ytChannel) postYt(lastOut);
   }
 
   function buildJob(outPath, quality) {
@@ -63,8 +137,13 @@ const Exporter = (() => {
         const dur = Math.min(a.dur, total - a.start);
         return { src: m.path, in: a.in, dur, start: a.start, volume: a.volume, fadeIn: a.fadeIn, fadeOut: Math.min(a.fadeOut, dur) };
       }),
+      overlays: [...S.project.overlays].sort((a, b) => a.lane - b.lane).filter((o) => o.start < total - 0.01).map((o) => {
+        const m = media(o.mediaId);
+        const r = overlayRect(o, m, W, H);
+        return { kind: m.kind, src: m.path, in: o.in, dur: Math.min(o.dur, total - o.start), start: o.start, hasAudio: m.hasAudio, volume: o.volume, w: r.w, h: r.h, x: r.x, y: r.y };
+      }),
       texts: [...S.project.texts].sort((a, b) => a.lane - b.lane).filter((t) => t.start < total - 0.01 && String(t.text).trim())
-        .map((t) => ({ start: t.start, end: Math.min(t.start + t.dur, total), png: textToPng(t, W, H) })),
+        .map((t) => ({ start: t.start, end: Math.min(t.start + t.dur, total), ...textToPng(t, W, H) })).filter((t) => t.png),
     };
   }
   function setPct(p, stage) {
