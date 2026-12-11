@@ -4,7 +4,7 @@ const Settings = (() => {
   const modal = $('#settingsModal'), body = $('#settingsBody');
   let st = null, chans = null, chanErr = null;
 
-  const close = () => { modal.hidden = true; };
+  const close = () => { modal.hidden = true; keysMode = null; keysFile = null; };
   $$('[data-close]', modal).forEach((b) => b.addEventListener('click', close));
   modal.addEventListener('pointerdown', (e) => { if (e.target === modal) close(); });
 
@@ -74,6 +74,76 @@ const Settings = (() => {
     return h('div', { class: 'field' }, list, h('div', {}, add));
   }
 
+  /* backup das chaves com senha (levar para outro computador) */
+  let keysMode = null, keysFile = null;
+  function pwInput(ph) {
+    const i = h('input', { class: 'input', type: 'password', placeholder: ph, autocomplete: 'new-password', spellcheck: 'false' });
+    const eye = h('button', { class: 'pw-eye', type: 'button', title: 'Mostrar senha', onclick: () => { i.type = i.type === 'password' ? 'text' : 'password'; } }, icon('eye'));
+    return { el: h('div', { class: 'pw-wrap' }, i, eye), input: i };
+  }
+  function strength(pw) {
+    let sc = 0;
+    if (pw.length >= 8) sc++; if (pw.length >= 12) sc++; if (pw.length >= 16) sc++;
+    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) sc++; if (/\d/.test(pw)) sc++; if (/[^A-Za-z0-9]/.test(pw)) sc++;
+    return pw.length < 8 ? 0 : Math.min(4, Math.ceil(sc / 1.5));
+  }
+  function keysBlock() {
+    const has = !!(st.anthropic || st.zernio);
+    const sec = h('div', { class: 'set-sec' }, h('h3', {}, icon('key'), 'Levar as chaves para outro computador'),
+      h('div', { class: 'lock' }, 'Crie um arquivo trancado com uma senha sua. No outro computador, abra Configurações, clique em "Importar backup" e digite a mesma senha. A senha não fica salva em lugar nenhum: se esquecer, é só colar as chaves de novo.'));
+    const tabs = h('div', { class: 'row' },
+      h('button', { class: 'btn-ghost' + (keysMode === 'export' ? ' on' : ''), disabled: has ? null : 'disabled', title: has ? '' : 'Salve uma chave primeiro', onclick: () => { keysMode = keysMode === 'export' ? null : 'export'; render(); } }, icon('download'), 'Exportar backup'),
+      h('button', { class: 'btn-ghost' + (keysMode === 'import' ? ' on' : ''), onclick: () => { keysMode = keysMode === 'import' ? null : 'import'; keysFile = null; render(); } }, icon('upload'), 'Importar backup'));
+    sec.append(tabs);
+    if (keysMode === 'export') {
+      const p1 = pwInput('Crie uma senha (mínimo 8 caracteres)'), p2 = pwInput('Repita a senha');
+      const bar = h('div', { class: 'pw-meter' }, h('i'), h('i'), h('i'), h('i')), lbl = h('small', { class: 'pw-lbl' }, '');
+      const upd = () => {
+        const n = strength(p1.input.value);
+        [...bar.children].forEach((x, i) => { x.className = i < n ? 'on s' + n : ''; });
+        lbl.textContent = p1.input.value ? ['Curta demais', 'Fraca', 'Razoável', 'Boa', 'Forte'][n] : '';
+      };
+      p1.input.addEventListener('input', upd);
+      const go = h('button', { class: 'btn-primary' }, icon('download'), h('span', {}, 'Criar arquivo de backup'));
+      go.addEventListener('click', async () => {
+        const a = p1.input.value, b2 = p2.input.value;
+        if (a.length < 8) { toast('A senha precisa ter pelo menos 8 caracteres', 'err'); p1.input.focus(); return; }
+        if (a !== b2) { toast('As duas senhas não são iguais', 'err'); p2.input.focus(); return; }
+        go.disabled = true; go.lastChild.textContent = 'Trancando…';
+        const r = await window.api.keysExport(a);
+        go.disabled = false; go.lastChild.textContent = 'Criar arquivo de backup';
+        if (!r.ok) return toast(r.error, 'err');
+        if (!r.data) return;
+        p1.input.value = p2.input.value = '';
+        keysMode = null; render();
+        toast('Backup criado: ' + r.data.path, 'ok');
+      });
+      sec.append(h('div', { class: 'keys-pane' }, p1.el, h('div', { class: 'pw-row' }, bar, lbl), p2.el,
+        h('div', { class: 'lock' }, 'Vão juntas: ' + [st.anthropic && 'chave da Anthropic', st.zernio && 'chave da Zernio e o canal escolhido'].filter(Boolean).join(', ') + ', e os exemplos de roteiro. Guarde o arquivo num pendrive ou no seu Drive.'),
+        go));
+    }
+    if (keysMode === 'import') {
+      const pick = h('button', { class: 'btn-ghost' }, icon('folder'), h('span', {}, keysFile ? keysFile.split(/[\\/]/).pop() : 'Escolher arquivo .edkeys'));
+      pick.addEventListener('click', async () => { const r = await window.api.keysPick(); if (!r.ok) return toast(r.error, 'err'); if (r.data) { keysFile = r.data; render(); } });
+      const p = pwInput('Senha do backup');
+      const go = h('button', { class: 'btn-primary', disabled: keysFile ? null : 'disabled' }, icon('upload'), h('span', {}, 'Importar chaves'));
+      go.addEventListener('click', async () => {
+        if (!p.input.value) { p.input.focus(); return; }
+        go.disabled = true; go.lastChild.textContent = 'Abrindo…';
+        const r = await window.api.keysImport(keysFile, p.input.value);
+        go.disabled = false; go.lastChild.textContent = 'Importar chaves';
+        if (!r.ok) { toast(r.error, 'err'); p.input.select(); return; }
+        p.input.value = ''; keysMode = null; keysFile = null;
+        toast('Chaves importadas: ' + r.data.map((n) => ({ anthropic: 'Anthropic', zernio: 'Zernio' }[n] || n)).join(' e '), 'ok');
+        await open();
+      });
+      p.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+      sec.append(h('div', { class: 'keys-pane' }, pick, p.el,
+        (st.anthropic || st.zernio) ? h('div', { class: 'lock' }, 'As chaves do backup vão substituir as que estão salvas neste computador.') : null, go));
+    }
+    return sec;
+  }
+
   function render() {
     body.innerHTML = '';
     if (st.encryption === false) body.append(h('div', { class: 'dash-warn' }, 'A criptografia do Windows não está disponível neste PC, então as chaves não podem ser salvas.'));
@@ -86,6 +156,8 @@ const Settings = (() => {
       h('h3', {}, icon('youtube'), 'YouTube pela Zernio (postar e métricas)'),
       secretField({ name: 'zernio', title: 'Chave da API da Zernio', placeholder: 'Cole a chave da Zernio', hint: 'Crie a chave no painel da Zernio. Ela também fica criptografada neste PC.', link: 'https://zernio.com/', linkText: 'Abrir Zernio' }),
       channelsBlock()));
+
+    body.append(keysBlock());
 
     const capSeg = h('div', { class: 'seg' });
     for (const [v, lbl] of [['rapido', 'Rápida (148 MB)'], ['preciso', 'Mais precisa (488 MB)']]) {
@@ -107,7 +179,7 @@ const Settings = (() => {
     modal.hidden = false;
     render();
     await loadChannels();
-    render();
+    if (!body.contains(document.activeElement) || document.activeElement.type !== 'password') render();
   }
   $('#btnSettings').addEventListener('click', open);
   return { open, get: load };

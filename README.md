@@ -22,6 +22,7 @@ Feito para PC fraco: a prévia é leve, os arquivos pesados são otimizados sozi
 - **Painel do canal**: inscritos, visualizações, tempo assistido e engajamento comparados com o período anterior, gráfico por dia, meta de inscritos, calendário de postagens, melhor dia para postar, vídeo que mais viralizou, ranking e divisão das views. Filtros: Hoje, Ontem, 7, 15, 30 e 90 dias, Tempo todo e Personalizado
 - **Comentários**: leia os comentários de cada vídeo, responda (com sugestões da IA), oculte ou apague. Curtir comentário não é possível: o YouTube não libera isso para aplicativos de fora
 - **Chaves seguras**: as chaves da Anthropic e da Zernio ficam criptografadas no seu usuário do Windows e nunca voltam para a tela, o projeto ou o GitHub
+- **Levar as chaves para outro computador**: em Configurações, "Exportar backup" cria um arquivo `.edkeys` trancado com uma senha sua (AES-256). No outro PC, "Importar backup" e a mesma senha. A senha não fica salva em lugar nenhum
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y) e **salvamento automático** (abriu de novo, está tudo lá)
 - **Exportar** em HD 1080×1920 ou Leve 720×1280
 - **Atualiza sozinho**: quando sai versão nova, o programa baixa e pede para reiniciar

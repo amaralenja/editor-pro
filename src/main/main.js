@@ -548,6 +548,34 @@ handle('secret-remove', (name) => {
   secure.remove(name);
   return true;
 });
+// backup das chaves com senha, para levar a outro computador
+handle('keys-export', async (password) => {
+  const { exportKeys } = require('./secure');
+  const out = await exportKeys(password, SECRET_NAMES);
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Salvar backup das chaves',
+    defaultPath: path.join(app.getPath('documents'), 'Chaves Editor PRO.edkeys'),
+    filters: [{ name: 'Backup de chaves do Editor PRO', extensions: ['edkeys'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, out.file);
+  log('chaves exportadas', out.count.join(','));
+  return { path: r.filePath, count: out.count };
+});
+handle('keys-pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Abrir backup das chaves', properties: ['openFile'], filters: [{ name: 'Backup de chaves do Editor PRO', extensions: ['edkeys'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const st = fs.statSync(r.filePaths[0]);
+  if (st.size > 256 * 1024) throw new Error('Esse arquivo não é um backup de chaves do Editor PRO');
+  return r.filePaths[0];
+});
+handle('keys-import', async (file, password) => {
+  const { importKeys } = require('./secure');
+  if (!file || !/\.edkeys$/i.test(file)) throw new Error('Escolha o arquivo .edkeys');
+  const got = await importKeys(fs.readFileSync(file, 'utf8'), password, SECRET_NAMES);
+  log('chaves importadas', got.join(','));
+  return got;
+});
 handle('ai-roteiro', (params) => ai.gerarRoteiro(params));
 handle('ai-legendas', (linhas, contexto) => ai.corrigirLegendas(linhas, contexto));
 handle('ai-postagem', (params) => ai.gerarPostagem(params));

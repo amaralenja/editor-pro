@@ -668,3 +668,19 @@ details.adj[open] { padding-bottom: 10px; display: flex; flex-direction: column;
 .thead { padding: 0 6px 0 12px; }
 .p-label:has(> [data-icon]) { justify-content: flex-start; gap: 7px; }
 .p-label > [data-icon] svg { width: 15px; height: 15px; color: var(--green); }
+
+/* backup das chaves */
+.keys-pane { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.keys-pane > .btn-primary, .keys-pane > .btn-ghost { align-self: flex-start; }
+.set-sec .row .btn-ghost.on { background: var(--green-soft); color: var(--green); box-shadow: inset 0 0 0 1px rgba(34,197,94,.4); }
+.set-sec .row .btn-ghost:disabled { opacity: .45; pointer-events: none; }
+.pw-wrap { position: relative; }
+.pw-wrap .input { padding-right: 42px; }
+.pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.pw-eye:hover { color: var(--text); background: var(--panel-3); }
+.pw-eye svg { width: 16px; height: 16px; }
+.pw-row { display: flex; align-items: center; gap: 10px; margin-top: -4px; }
+.pw-meter { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.pw-meter i { height: 4px; border-radius: 4px; background: var(--line-2); }
+.pw-meter i.on.s1 { background: #ef4444; } .pw-meter i.on.s2 { background: #f59e0b; } .pw-meter i.on.s3 { background: #84cc16; } .pw-meter i.on.s4 { background: var(--green); }
+.pw-lbl { color: var(--muted); font-size: 11.5px; min-width: 80px; text-align: right; }
