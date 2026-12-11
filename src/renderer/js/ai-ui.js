@@ -204,8 +204,35 @@ const Script = (() => {
     busy = false; btn.disabled = false; btn.lastChild.textContent = 'Gerar roteiro';
     if (!r.ok) return toast(r.error, 'err');
     S.project.script = { ...r.data, tema };
+    remember([tema]);
     autosave(); render();
     out.querySelector('.el-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  // sem ideia de assunto: a IA sugere 6; clicou, vira o tema. Não repete o que já sugeriu ou já virou roteiro
+  const idBox = $('#ideias'), idBtn = $('#btnIdeias');
+  const seen = () => { try { return JSON.parse(localStorage.getItem('ideiasVistas') || '[]'); } catch { return []; } };
+  const remember = (list) => localStorage.setItem('ideiasVistas', JSON.stringify([...seen(), ...list].slice(-80)));
+  idBtn.addEventListener('click', async () => {
+    if (idBtn.disabled) return;
+    const st = await Settings.get();
+    if (!st.anthropic && !window.__ideiasAi) { toast('Coloque sua chave da Anthropic em Configurações'); return Settings.open(); }
+    idBtn.disabled = true; const lbl = idBtn.lastChild; lbl.textContent = 'Pensando em assuntos…';
+    const r = await (window.__ideiasAi || window.api.aiIdeias)({ formato: $('#scFormato').selectedOptions[0].text, evitar: seen() });
+    idBtn.disabled = false; lbl.textContent = 'Outras ideias';
+    if (!r.ok) return toast(r.error, 'err');
+    remember(r.data.map((x) => x.tema));
+    idBox.innerHTML = '';
+    for (const it of r.data) {
+      const b = h('button', { class: 'ideia' }, h('b', {}, it.tema), h('small', {}, it.porque));
+      b.addEventListener('click', () => {
+        $('#scTema').value = it.tema;
+        [...idBox.children].forEach((x) => x.classList.toggle('on', x === b));
+        btn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        btn.classList.add('pulse'); setTimeout(() => btn.classList.remove('pulse'), 1600);
+      });
+      idBox.append(b);
+    }
   });
 
   on('loaded', () => { render(); if (S.project.script?.tema) $('#scTema').value = S.project.script.tema; });

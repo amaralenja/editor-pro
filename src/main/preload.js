@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('api', {
   keysPick: () => call('keys-pick'),
   keysImport: (file, password) => call('keys-import', file, password),
   aiRoteiro: (p) => call('ai-roteiro', p),
+  aiIdeias: (p) => call('ai-ideias', p),
   aiLegendas: (linhas, ctx) => call('ai-legendas', linhas, ctx),
   aiPostagem: (p) => call('ai-postagem', p),
   captions: (job) => call('captions', job),

@@ -848,6 +848,7 @@ handle('keys-import', async (file, password) => {
   return got;
 });
 handle('ai-roteiro', (params) => ai.gerarRoteiro(params));
+handle('ai-ideias', (p) => ai.sugerirTemas(p || {}));
 handle('ai-legendas', (linhas, contexto) => ai.corrigirLegendas(linhas, contexto));
 handle('ai-postagem', (params) => ai.gerarPostagem(params));
 handle('captions', (job) => captions.transcribe(job, config.read().captionModel || 'rapido'));

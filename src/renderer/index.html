@@ -82,8 +82,6 @@
       <section class="tab-page" data-page="script">
         <div class="tt-card">
           <div class="tt-title"><span data-icon="spark"></span>Roteiro com IA</div>
-          <label class="field"><span>Sobre o que é o vídeo?</span>
-            <textarea class="input" id="scTema" rows="3" placeholder="Ex.: a história do Vini Jr. no Real Madrid. Para polêmica, cole aqui a notícia: quem falou, o que falou e onde."></textarea></label>
           <label class="field"><span>Formato</span>
             <select class="input" id="scFormato">
               <option value="historia">História do jogador</option>
@@ -92,6 +90,10 @@
               <option value="polemica">Polêmica / opinião</option>
               <option value="comparacao">Comparação: quem foi melhor? (X vs Y)</option>
             </select></label>
+          <label class="field"><span>Sobre o que é o vídeo?</span>
+            <textarea class="input" id="scTema" rows="3" placeholder="Ex.: a história do Vini Jr. no Real Madrid. Para polêmica, cole aqui a notícia: quem falou, o que falou e onde."></textarea></label>
+          <button class="btn-ghost wide" id="btnIdeias"><span data-icon="spark"></span>Sem ideia? A IA sugere assuntos</button>
+          <div class="ideias" id="ideias"></div>
           <div class="row">
             <label class="field"><span>Duração</span>
               <select class="input" id="scDuracao"><option value="30">30 s</option><option value="45" selected>45 s</option><option value="60">60 s</option><option value="90">90 s</option></select></label>

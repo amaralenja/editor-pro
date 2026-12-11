@@ -95,6 +95,27 @@ Escreva o roteiro.`;
   return parse({ system: ROTEIRO_SYSTEM, user, schema: ROTEIRO, effort: 'medium' });
 }
 
+/* ---------- ideias de assunto ---------- */
+async function sugerirTemas({ formato, evitar }) {
+  const schema = z.object({ ideias: z.array(z.object({ tema: z.string(), porque: z.string() })) });
+  const system = `Você sugere assuntos para vídeos curtos (Shorts/Reels/TikTok) de FUTEBOL para o público brasileiro.
+Dê 6 ideias variadas que fazem a torcida parar de rolar a tela e comentar: jogadores muito conhecidos (brasileiros e craques mundiais), clubes grandes, Copas, rivalidades, lances históricos.
+- "tema": a ideia já pronta para virar roteiro, em 1 ou 2 frases, com os nomes certos (ex.: "Ronaldinho ou Messi: quem foi mais genial no Barcelona?").
+- "porque": em até 12 palavras, por que isso dá comentário/visualização.
+- Varie: jogadores de épocas diferentes, clubes diferentes, Brasil e Europa.
+- Use só fatos que você tem certeza. Não invente notícia recente: você não sabe o que aconteceu nesta semana.
+Formato pedido:
+- Comparação: dois jogadores (ou times/seleções) que dividem a torcida, no estilo "X ou Y?".
+- Polêmica / opinião: polêmicas conhecidas e já confirmadas (declarações famosas, lances discutidos, rivalidades), ou uma opinião forte que divide a torcida. Nada de inventar briga.
+- História do jogador: trajetórias marcantes, viradas de vida, começo difícil.
+- Top 5 / ranking: listas que geram discussão ("5 maiores dribladores brasileiros").
+- Curiosidades: fatos pouco conhecidos e verdadeiros.`;
+  const user = `Formato: ${formato || 'qualquer'}
+${evitar?.length ? `Não repita nem chegue perto destes (já sugeridos ou já feitos):\n${evitar.slice(-60).map((x) => '- ' + x).join('\n')}` : ''}`;
+  const r = await parse({ system, user, schema, effort: 'low', maxTokens: 4000 });
+  return r.ideias.slice(0, 6);
+}
+
 /* ---------- correção das legendas ---------- */
 async function corrigirLegendas(linhas, contexto) {
   const schema = z.object({ linhas: z.array(z.string()) });
@@ -195,4 +216,4 @@ async function chat(messages) {
   } catch (e) { throw friendly(e); }
 }
 
-module.exports = { testKey, gerarRoteiro, corrigirLegendas, gerarPostagem, sugerirResposta, buscasPorFrase, chat };
+module.exports = { testKey, sugerirTemas, gerarRoteiro, corrigirLegendas, gerarPostagem, sugerirResposta, buscasPorFrase, chat };
