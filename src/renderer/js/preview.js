@@ -69,9 +69,11 @@ const Preview = (() => {
     let curEl = null;
     if (cur && media(cur.clip.mediaId)?.kind === 'video' && isReady(cur.clip.mediaId)) {
       curEl = elFor(cur.clip);
-      const local = cur.clip.in + (t - cur.start);
+      const sp = clipSpeed(cur.clip);
+      const local = cur.clip.in + (t - cur.start) * sp;
       load(curEl, cur.clip, local);
       curEl.volume = clamp(cur.clip.volume ?? 1, 0, 1);
+      if (curEl.playbackRate !== sp) curEl.playbackRate = sp;
       if (curEl.readyState >= 1 && curEl.__pendingSeek == null) {
         if (playing) {
           if (curEl.paused) { if (Math.abs(curEl.currentTime - local) > 0.08) curEl.currentTime = local; curEl.play().catch(() => {}); }
@@ -103,6 +105,7 @@ const Preview = (() => {
       let g = a.volume ?? 1;
       if (a.fadeIn && rel < a.fadeIn) g *= rel / a.fadeIn;
       if (a.fadeOut && a.dur - rel < a.fadeOut) g *= (a.dur - rel) / a.fadeOut;
+      if (a.duck) g *= Voice.gainAt(a, t);
       el.volume = clamp(g, 0, 1);
       if (el.paused) { el.currentTime = local; el.play().catch(() => {}); }
       else if (Math.abs(el.currentTime - local) > 0.3) el.currentTime = local;
@@ -140,16 +143,28 @@ const Preview = (() => {
     return { cur, curEl };
   }
 
+  // clipe com movimento/transição: zoom pelo centro, deslize, flash ou entrada do preto
+  function drawClip(src, sw, sh, cur, t) {
+    const f = clipFx(cur.clip, t - cur.start, cur.dur);
+    const moved = f.z !== 1 || f.dx;
+    if (moved) { ctx.save(); ctx.translate(W / 2 + f.dx * W, H / 2); ctx.scale(f.z, f.z); ctx.translate(-W / 2, -H / 2); }
+    drawVisual(ctx, src, sw, sh, cur.clip, W, H);
+    if (moved) ctx.restore();
+    if (f.blur) { ctx.save(); ctx.globalAlpha = 0.5; ctx.drawImage(canvas, -14, 0); ctx.drawImage(canvas, 14, 0); ctx.restore(); }
+    if (f.flash) { ctx.fillStyle = `rgba(255,255,255,${f.flash})`; ctx.fillRect(0, 0, W, H); }
+    if (f.dark) { ctx.fillStyle = `rgba(0,0,0,${f.dark})`; ctx.fillRect(0, 0, W, H); }
+  }
+
   function draw(t, cur, curEl) {
     let drew = false;
     if (cur) {
       const m = media(cur.clip.mediaId);
       if (m && m.kind === 'image') {
         const im = image(m);
-        if (im.complete && im.naturalWidth) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawVisual(ctx, im, im.naturalWidth, im.naturalHeight, cur.clip, W, H); drew = true; }
+        if (im.complete && im.naturalWidth) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawClip(im, im.naturalWidth, im.naturalHeight, cur, t); drew = true; }
       } else if (curEl && curEl.readyState >= 2 && curEl.videoWidth) {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-        drawVisual(ctx, curEl, curEl.videoWidth, curEl.videoHeight, cur.clip, W, H);
+        drawClip(curEl, curEl.videoWidth, curEl.videoHeight, cur, t);
         drew = true;
       } else if (m && !isReady(m.id)) {
         ctx.fillStyle = '#05080b'; ctx.fillRect(0, 0, W, H);

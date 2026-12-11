@@ -89,6 +89,8 @@ const Timeline = (() => {
       if (!m) continue;
       const el = clipEl('video', c, m.kind === 'image' ? 'image' : 'video', r.start, r.dur, m.name);
       if (m.thumb) el.style.backgroundImage = `url("${fileUrl(m.thumb)}")`;
+      const tags = [clipSpeed(c) !== 1 && String(clipSpeed(c)).replace('.', ',') + 'x', c.trans && c.trans !== 'corte' && '⇥', c.move && c.move !== 'nenhum' && '⤢'].filter(Boolean);
+      if (tags.length) el.append(h('span', { class: 'clip-tag' }, tags.join(' ')));
       if (drag && drag.mode === 'move' && drag.type === 'video' && drag.id === c.id && drag.started) el.classList.add('ghost');
       laneOf('video').el.append(el);
     }
@@ -261,11 +263,11 @@ const Timeline = (() => {
           item.out = clamp(ne - drag.start, 0.5, 600);
         } else item.out = clamp(o.out - dt, 0.5, 600);
       } else if (drag.mode === 'trim-l') {
-        item.in = clamp(o.in + dt, 0, o.out - 0.2);
+        item.in = clamp(o.in + dt * clipSpeed(o), 0, o.out - 0.2);
       } else {
         let ne = drag.start + clipDur(o) + dt;
         const s = snapTime(ne, item.id); if (s.hit) { ne = s.t; showSnap(ne); }
-        item.out = clamp(o.in + (ne - drag.start), o.in + 0.2, m.duration);
+        item.out = clamp(o.in + (ne - drag.start) * clipSpeed(o), o.in + 0.2, m.duration);
       }
     } else if (drag.type === 'audio' || (drag.type === 'overlay' && m.kind === 'video')) {
       if (drag.mode === 'trim-l') {
@@ -461,7 +463,7 @@ const Actions = {
     const it = findItem(target);
     if (target.type === 'video') {
       const r = videoLayout().find((x) => x.clip.id === it.id);
-      const local = it.in + (t - r.start);
+      const local = it.in + (t - r.start) * clipSpeed(it);
       const b = { ...it, id: uid(), in: local };
       if (media(it.mediaId).kind === 'image') { b.in = 0; b.out = it.out - (t - r.start); it.out = t - r.start; }
       else it.out = local;

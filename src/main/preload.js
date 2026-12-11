@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   tiktok: (url) => call('tiktok', url),
   chooseExport: (name) => call('choose-export', name),
   exportVideo: (job) => call('export', job),
+  audioLevels: (file) => call('audio-levels', file),
   cancelExport: () => call('export-cancel'),
   showInFolder: (p) => call('show-in-folder', p),
   openPath: (p) => call('open-path', p),

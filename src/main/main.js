@@ -223,6 +223,7 @@ function makeProxy(info) {
 // ---------- exportação ----------
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const fx = (n) => Number(n).toFixed(3);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // filtro de cor do clipe (mesmos números da prévia)
 function gradeFilter(g) {
@@ -241,12 +242,13 @@ function gradeFilter(g) {
 function videoFilter(c, W, H) {
   const sw = c.sw || W, sh = c.sh || H, z = c.zoom || 1;
   const px = c.posX || 0, py = c.posY || 0;
-  const tail = `${gradeFilter(c.grade)}setsar=1,fps=30,format=yuv420p[v]`;
+  const sp = c.speed && c.speed !== 1 ? `setpts=(PTS-STARTPTS)/${fx(c.speed)},` : '';
+  const tail = `${gradeFilter(c.grade)}setsar=1,fps=30,${motionFilter(c, W, H)}format=yuv420p[v]`;
   if (c.fit === 'cover') {
     const s = Math.max(W / sw, H / sh) * z;
     const nw = Math.max(W, even(sw * s)), nh = Math.max(H, even(sh * s));
     const x = Math.round((nw - W) * (1 + px) / 2), y = Math.round((nh - H) * (1 + py) / 2);
-    return `[0:v]scale=${nw}:${nh},crop=${W}:${H}:${x}:${y},${tail}`;
+    return `[0:v]${sp}scale=${nw}:${nh},crop=${W}:${H}:${x}:${y},${tail}`;
   }
   // encaixar com fundo desfocado
   const bw0 = Math.round(W / 6), bh0 = Math.round(H / 6);
@@ -255,8 +257,49 @@ function videoFilter(c, W, H) {
   const s = Math.min(W / sw, H / sh) * z;
   const fw = even(sw * s), fh = even(sh * s);
   const x = Math.round((W - fw) * (1 + px) / 2), y = Math.round((H - fh) * (1 + py) / 2);
-  return `[0:v]split[a][b];[a]scale=${bw}:${bh},crop=${bw0}:${bh0},boxblur=6:2,eq=brightness=-0.12,scale=${W}:${H}[bg];` +
+  return `[0:v]${sp}split[a][b];[a]scale=${bw}:${bh},crop=${bw0}:${bh0},boxblur=6:2,eq=brightness=-0.12,scale=${W}:${H}[bg];` +
     `[b]scale=${fw}:${fh}[fg];[bg][fg]overlay=${x}:${y},${tail}`;
+}
+
+// velocidade: atempo só aceita 0.5–2 por vez
+function atempo(sp) {
+  const f = [];
+  let r = sp;
+  while (r > 2) { f.push(2); r /= 2; }
+  while (r < 0.5) { f.push(0.5); r /= 0.5; }
+  if (Math.abs(r - 1) > 0.001) f.push(r);
+  return f.map((x) => `atempo=${x.toFixed(4)}`).join(',');
+}
+// movimento e transição de entrada (t = tempo dentro do trecho, já na velocidade final)
+const easeOut = (d) => `(1-pow(1-min(t/${fx(d)},1),2))`;
+function motionFilter(c, W, H) {
+  const dur = Math.max(0.1, c.dur);
+  const z = [];
+  if (c.move === 'aproximar') z.push(`(1+0.15*min(t/${fx(dur)},1))`);
+  else if (c.move === 'afastar') z.push(`(1.15-0.15*min(t/${fx(dur)},1))`);
+  else if (c.move === 'impacto') z.push(`(1.3-0.3*${easeOut(0.45)})`);
+  if (c.trans === 'zoom') z.push(`(1.45-0.45*${easeOut(0.32)})`);
+  const f = [];
+  if (z.length) {
+    const Z = z.join('*');
+    f.push(`scale=w='trunc(${W}*${Z}/2)*2':h='trunc(${H}*${Z}/2)*2':eval=frame`, `crop=${W}:${H}:(iw-${W})/2:(ih-${H})/2`);
+  }
+  if (c.trans === 'chicote') {
+    f.push(`split[cw1][cw2];[cw1]drawbox=c=black:t=fill[cwb];[cwb][cw2]overlay=x='${W}*0.55*pow(1-min(t/0.26,1),2)':y=0:eval=frame`);
+    f.push(`avgblur=sizeX=28:sizeY=1:enable='lt(t,0.16)'`);
+  }
+  if (c.trans === 'flash') f.push('fade=t=in:st=0:d=0.3:color=white');
+  if (c.trans === 'escuro') f.push('fade=t=in:st=0:d=0.35:color=black');
+  return f.length ? f.join(',') + ',' : '';
+}
+// abaixar a música quando tem voz: trechos com voz viram uma curva de volume suave
+function duckExpr(spans, level) {
+  if (!spans || !spans.length) return null;
+  const a = 0.15, r = 0.35;
+  const terms = spans.slice(0, 400).map(([s, e]) => `clip(min((t-${fx(s - a)})/${a},(${fx(e + r)}-t)/${r}),0,1)`);
+  let m = terms[0];
+  for (let i = 1; i < terms.length; i++) m = `max(${m},${terms[i]})`;
+  return `1-${fx(1 - level)}*${m}`;
 }
 
 let exportCancelled = false;
@@ -281,14 +324,16 @@ async function doExport(job) {
       if (!fs.existsSync(c.src)) throw new Error('Arquivo sumiu: ' + path.basename(c.src));
       const seg = path.join(tmp, `seg_${i}.mp4`);
       const dur = fx(c.dur);
+      const speed = c.kind === 'video' ? clamp(+c.speed || 1, 0.25, 4) : 1;
+      c.speed = speed;
       const args = ['-y'];
       if (c.kind === 'image') args.push('-loop', '1', '-framerate', '30', '-t', dur, '-i', c.src);
-      else args.push('-ss', fx(c.in), '-t', dur, '-i', c.src);
+      else args.push('-ss', fx(c.in), '-t', fx(c.dur * speed + 0.05), '-i', c.src);
       const useA = c.kind === 'video' && c.hasAudio;
       if (!useA) args.push('-f', 'lavfi', '-t', dur, '-i', 'anullsrc=r=48000:cl=stereo');
       const vol = c.volume == null ? 1 : c.volume;
       const af = useA
-        ? `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${fx(vol)},apad[a]`
+        ? `[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,${speed !== 1 ? atempo(speed) + ',' : ''}volume=${fx(vol)},apad[a]`
         : `[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo[a]`;
       args.push('-filter_complex', videoFilter(c, W, H) + ';' + af, '-map', '[v]', '-map', '[a]',
         '-t', dur, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '14', '-pix_fmt', 'yuv420p',
@@ -364,6 +409,8 @@ async function doExport(job) {
         let f = `[${a.idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${fx(a.volume == null ? 1 : a.volume)}`;
         if (a.fadeIn) f += `,afade=t=in:st=0:d=${fx(Math.min(a.fadeIn, a.dur / 2))}`;
         if (a.fadeOut) f += `,afade=t=out:st=${fx(Math.max(0, a.dur - Math.min(a.fadeOut, a.dur / 2)))}:d=${fx(Math.min(a.fadeOut, a.dur / 2))}`;
+        const dk = a.duck ? duckExpr(a.duck, clamp(+a.duckLevel || 0.25, 0.05, 0.9)) : null;
+        if (dk) f += `,volume='${dk}':eval=frame`;
         f += `,adelay=${ms}|${ms}[a${k}]`;
         fc.push(f);
         mix.push(`[a${k}]`);
@@ -482,6 +529,21 @@ handle('choose-export', async (name) => {
   return r.canceled ? null : r.filePath;
 });
 handle('export', (job) => doExport(job));
+// nível do som a cada 50 ms (para achar silêncios e saber onde tem voz)
+const levelCache = new Map();
+handle('audio-levels', async (file) => {
+  const st = fs.statSync(file);
+  const key = file + '|' + st.size + '|' + st.mtimeMs;
+  if (levelCache.has(key)) return levelCache.get(key);
+  const db = [];
+  let cur = null;
+  const r = await ff(['-nostats', '-i', file, '-vn', '-af', 'aresample=16000,aformat=channel_layouts=mono,asetnsamples=n=800:p=0,astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-', '-f', 'null', '-'],
+    { onLine: (l) => { const m = l.match(/RMS_level=(-?[\d.]+|-inf)/); if (m) db.push(m[1] === '-inf' ? -100 : Math.max(-100, Math.round(+m[1]))); } });
+  if (r.code !== 0 && !db.length) { log('níveis de áudio', r.err.slice(-1500)); throw new Error('Não deu para ler o som deste arquivo'); }
+  const out = { step: 0.05, db };
+  levelCache.set(key, out);
+  return out;
+});
 handle('export-cancel', () => { exportCancelled = true; for (const p of running) { if (p.spawnfile === FFMPEG || String(p.spawnargs[0]).includes('ffmpeg')) { p.__cancelled = true; try { p.kill(); } catch {} } } return true; });
 handle('show-in-folder', (p) => { shell.showItemInFolder(p); return true; });
 handle('open-path', (p) => shell.openPath(p));

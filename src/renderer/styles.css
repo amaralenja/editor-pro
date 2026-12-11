@@ -684,3 +684,13 @@ details.adj[open] { padding-bottom: 10px; display: flex; flex-direction: column;
 .pw-meter i { height: 4px; border-radius: 4px; background: var(--line-2); }
 .pw-meter i.on.s1 { background: #ef4444; } .pw-meter i.on.s2 { background: #f59e0b; } .pw-meter i.on.s3 { background: #84cc16; } .pw-meter i.on.s4 { background: var(--green); }
 .pw-lbl { color: var(--muted); font-size: 11.5px; min-width: 80px; text-align: right; }
+
+/* velocidade, movimento e transição */
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { height: 30px; padding: 0 11px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); font-weight: 600; font-size: 12px; }
+.chip:hover { color: var(--text); border-color: var(--line-2); }
+.chip.on { background: var(--green-soft); color: var(--green); border-color: rgba(34,197,94,.45); }
+.p-hint { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.45; margin: 6px 0 8px; }
+.p-sec .p-label + .p-hint { margin-top: 0; }
+.p-sec > .btn-ghost + .link-btn { margin-top: 6px; }
+.clip-tag { position: absolute; right: 6px; top: 4px; z-index: 2; padding: 1px 6px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fde047; font-size: 10.5px; font-weight: 700; pointer-events: none; }

@@ -309,6 +309,7 @@ const Props = (() => {
     box.append(slider({ label: 'Posição horizontal', min: -1, max: 1, step: 0.01, value: c.posX, fmt: (v) => (Math.abs(v) < 0.01 ? 'centro' : v < 0 ? 'esquerda ' + pct(-v) : 'direita ' + pct(v)), onInput: (v) => { c.posX = v; } }));
     box.append(slider({ label: 'Posição vertical', min: -1, max: 1, step: 0.01, value: c.posY, fmt: (v) => (Math.abs(v) < 0.01 ? 'centro' : v < 0 ? 'cima ' + pct(-v) : 'baixo ' + pct(v)), onInput: (v) => { c.posY = v; } }));
     box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => { c.zoom = 1; c.posX = 0; c.posY = 0; commit(); Preview.refresh(); } }, icon('center'), 'Centralizar de novo')));
+    box.append(motionSection(c, m));
     box.append(filterSection(c, m));
     if (!isImg) {
       if (m.hasAudio) box.append(slider({ label: 'Volume do vídeo', min: 0, max: 2, step: 0.01, value: c.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { c.volume = v; } }));
@@ -321,6 +322,44 @@ const Props = (() => {
     }
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração no vídeo', h('b', {}, fmtShort(clipDur(c))))));
     box.append(actions());
+  }
+
+  function chips(options, current, onPick) {
+    const w = h('div', { class: 'chips' });
+    for (const [v, lbl] of options) {
+      const b = h('button', { class: 'chip' + (v === current ? ' on' : '') }, lbl);
+      b.addEventListener('click', () => onPick(v));
+      w.append(b);
+    }
+    return w;
+  }
+  const startOf = (c) => videoLayout().find((r) => r.clip.id === c.id)?.start ?? 0;
+
+  // velocidade, movimento, transição e cortar silêncios
+  function motionSection(c, m) {
+    const isImg = m.kind === 'image';
+    const wrap = h('div', { class: 'p-sec' });
+    if (!isImg) {
+      wrap.append(h('div', { class: 'p-label' }, icon('fwd'), 'Velocidade', h('b', {}, clipSpeed(c) === 1 ? 'normal' : String(clipSpeed(c)).replace('.', ',') + 'x')),
+        chips(SPEEDS, clipSpeed(c), (v) => { c.speed = v; commit(); Preview.refresh(); }),
+        h('small', { class: 'p-hint' }, 'Câmera lenta no lance (0,5x) ou acelerar o que não importa (2x). O som acompanha sem ficar fino.'));
+    }
+    wrap.append(h('div', { class: 'p-label', style: { marginTop: isImg ? '0' : '12px' } }, icon('zoomin'), 'Movimento'),
+      chips(Object.entries(MOVES), c.move || 'nenhum', (v) => { c.move = v; commit(); Preview.refresh(); Preview.playRange(startOf(c), Math.min(1.6, clipDur(c))); }));
+    wrap.append(h('div', { class: 'p-label', style: { marginTop: '12px' } }, icon('effects'), 'Transição de entrada'),
+      chips(Object.entries(TRANSITIONS), c.trans || 'corte', (v) => { c.trans = v; commit(); Preview.refresh(); const s0 = startOf(c); Preview.playRange(Math.max(0, s0 - 0.5), 1.3); }),
+      h('button', { class: 'link-btn', onclick: () => {
+        S.project.video.forEach((x, i) => { if (i > 0) x.trans = c.trans; }); commit(); Preview.refresh(); toast('Transição usada em todos os cortes', 'ok');
+      } }, icon('copy'), 'Usar em todos os cortes'));
+    if (!isImg && m.hasAudio) {
+      const one = h('button', { class: 'btn-ghost' }, icon('scissors'), h('span', {}, 'Cortar silêncios'));
+      one.addEventListener('click', () => SilenceCut.clip(c, one));
+      const all = h('button', { class: 'link-btn' }, icon('scissors'), h('span', {}, 'Cortar silêncios de todos os clipes'));
+      all.addEventListener('click', () => SilenceCut.all(all));
+      wrap.append(h('div', { class: 'p-label', style: { marginTop: '12px' } }, icon('wand'), 'Pausas da fala'),
+        h('small', { class: 'p-hint' }, 'Tira as pausas e respiros da narração e junta as falas. Deixa o Short mais rápido.'), one, all);
+    }
+    return wrap;
   }
 
   function filterSection(c, m) {
@@ -360,6 +399,23 @@ const Props = (() => {
     box.append(slider({ label: 'Volume', min: 0, max: 2, step: 0.01, value: a.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { a.volume = v; } }));
     box.append(slider({ label: 'Aumentar aos poucos (início)', min: 0, max: 5, step: 0.1, value: a.fadeIn, fmt: sec, onInput: (v) => { a.fadeIn = v; } }));
     box.append(slider({ label: 'Abaixar aos poucos (fim)', min: 0, max: 5, step: 0.1, value: a.fadeOut, fmt: sec, onInput: (v) => { a.fadeOut = v; } }));
+    const duck = h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, icon('music'), 'É música de fundo?'),
+      seg([[true, 'Sim, abaixa na voz'], [false, 'Não']], !!a.duck, async (v) => {
+        a.duck = v; commit(); render();
+        if (v) {
+          const bad = await Voice.ensure();
+          Preview.refresh();
+          toast(bad ? 'Não consegui ouvir parte das falas' : 'A música vai abaixar sozinha quando tiver alguém falando', bad ? 'err' : 'ok');
+        }
+      }),
+      h('small', { class: 'p-hint' }, 'A música abaixa sozinha quando tem narração ou fala no vídeo, e volta quando a fala para.'));
+    if (a.duck) duck.append(slider({ label: 'Volume da música durante a fala', min: 0.05, max: 0.6, step: 0.01, value: a.duckLevel ?? 0.25, fmt: pct, onInput: (v) => { a.duckLevel = v; } }));
+    else {
+      const cut = h('button', { class: 'btn-ghost' }, icon('scissors'), h('span', {}, 'Cortar silêncios desta narração'));
+      cut.addEventListener('click', () => SilenceCut.audio(a, cut));
+      duck.append(cut);
+    }
+    box.append(duck);
     const lanes = Array.from({ length: S.project.tracks.audio }, (_, i) => [i, 'Áudio ' + (i + 1)]);
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Trilha'), seg(lanes, a.lane, (v) => { a.lane = v; commit(); }, lanes.length > 2 ? 'three' : '')));
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Começa em', h('b', {}, fmt(a.start))), h('div', { class: 'p-label' }, 'Duração', h('b', {}, fmtShort(a.dur)))));

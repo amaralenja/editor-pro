@@ -20,7 +20,7 @@ function emit(ev, data) { (BUS[ev] || []).forEach((f) => { try { f(data); } catc
 
 /* ---- consultas ---- */
 const media = (id) => S.project.media[id];
-const clipDur = (c) => c.out - c.in;
+const clipDur = (c) => (c.out - c.in) / clipSpeed(c);
 function videoLayout() {
   let t = 0;
   return S.project.video.map((c) => { const d = clipDur(c); const r = { clip: c, start: t, dur: d }; t += d; return r; });
@@ -91,6 +91,7 @@ function sanitizeProject(p) {
   base.video = (Array.isArray(p.video) ? p.video : []).filter((c) => base.media[c.mediaId]).map((c) => ({
     id: c.id || uid(), mediaId: c.mediaId, in: num(c.in, 0), out: num(c.out, 3), fit: c.fit === 'cover' ? 'cover' : 'blur',
     zoom: num(c.zoom, 1), posX: num(c.posX, 0), posY: num(c.posY, 0), volume: num(c.volume, 1),
+    speed: clamp(num(c.speed, 1), 0.25, 4), move: MOVES[c.move] ? c.move : 'nenhum', trans: TRANSITIONS[c.trans] ? c.trans : 'corte',
     filter: FILTERS[c.filter] ? c.filter : 'nenhum',
     adj: { b: clamp(num(c.adj?.b, 0), -0.5, 0.5), c: clamp(num(c.adj?.c, 0), -0.7, 1), s: clamp(num(c.adj?.s, 0), -1, 1.5), w: clamp(num(c.adj?.w, 0), -1, 1), v: clamp(num(c.adj?.v, 0), 0, 1) },
   })).filter((c) => c.out - c.in > 0.05);
@@ -100,6 +101,7 @@ function sanitizeProject(p) {
   base.audio = (Array.isArray(p.audio) ? p.audio : []).filter((c) => base.media[c.mediaId]).map((c) => ({
     id: c.id || uid(), mediaId: c.mediaId, lane: lane(c.lane), start: Math.max(0, num(c.start, 0)), in: num(c.in, 0),
     dur: num(c.dur, 1), volume: num(c.volume, 1), fadeIn: num(c.fadeIn, 0), fadeOut: num(c.fadeOut, 0),
+    duck: !!c.duck, duckLevel: clamp(num(c.duckLevel, 0.25), 0.05, 0.9),
   })).filter((c) => c.dur > 0.05);
   base.texts = (Array.isArray(p.texts) ? p.texts : []).map((t) => ({
     id: t.id || uid(), lane: lane(t.lane), start: Math.max(0, num(t.start, 0)), dur: Math.max(0.1, num(t.dur, 3)),

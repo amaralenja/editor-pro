@@ -118,6 +118,7 @@ const Exporter = (() => {
     saveMeta();
     if (ytPost.checked && ytWhen.mode === 'schedule' && (!ytWhen.date || ytWhen.date.getTime() < Date.now() + 5 * 60000)) { toast('Escolha um dia e horário no futuro para agendar', 'err'); return; }
     await Promise.all(FONTS_TO_LOAD.map((f) => document.fonts.load(f).catch(() => null)));
+    if (S.project.audio.some((a) => a.duck)) { setPct(0, 'Ouvindo onde tem voz…'); await Voice.ensure(); }
     const job = buildJob(pick.data, quality);
     view('progress');
     setPct(0, 'Preparando…');
@@ -147,12 +148,13 @@ const Exporter = (() => {
         return {
           kind: m.kind, src: m.path, in: c.in, dur: clipDur(c), hasAudio: m.hasAudio,
           sw: m.width, sh: m.height, fit: c.fit, zoom: c.zoom, posX: c.posX, posY: c.posY, volume: c.volume, grade: filterParams(c),
+          speed: clipSpeed(c), move: c.move, trans: c.trans,
         };
       }),
       audios: S.project.audio.filter((a) => a.start < total - 0.01).map((a) => {
         const m = media(a.mediaId);
         const dur = Math.min(a.dur, total - a.start);
-        return { src: m.path, in: a.in, dur, start: a.start, volume: a.volume, fadeIn: a.fadeIn, fadeOut: Math.min(a.fadeOut, dur) };
+        return { src: m.path, in: a.in, dur, start: a.start, volume: a.volume, fadeIn: a.fadeIn, fadeOut: Math.min(a.fadeOut, dur), duck: a.duck ? Voice.spansFor({ ...a, dur }) : null, duckLevel: a.duckLevel };
       }),
       overlays: [...S.project.overlays].sort((a, b) => a.lane - b.lane).filter((o) => o.start < total - 0.01).map((o) => {
         const m = media(o.mediaId);

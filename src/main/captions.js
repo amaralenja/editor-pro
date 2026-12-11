@@ -49,6 +49,14 @@ module.exports = function makeCaptions({ ff, run, BIN_DIR, send, log }) {
   }
 
   // job: { total, sources: [{ src, in, dur, start, volume }] }
+  const tempo = (sp) => {
+    if (!sp || Math.abs(sp - 1) < 0.001) return '';
+    const f = []; let r = sp;
+    while (r > 2) { f.push(2); r /= 2; }
+    while (r < 0.5) { f.push(0.5); r /= 0.5; }
+    f.push(r);
+    return f.map((x) => `atempo=${x.toFixed(4)},`).join('');
+  };
   async function transcribe(job, kind) {
     if (!fs.existsSync(WHISPER)) throw new Error('Transcritor não encontrado. Reinstale o programa.');
     const sources = (job.sources || []).filter((s) => s.dur > 0.05 && (s.volume == null || s.volume > 0) && fs.existsSync(s.src));
@@ -58,10 +66,10 @@ module.exports = function makeCaptions({ ff, run, BIN_DIR, send, log }) {
     try {
       send('caption-progress', { stage: 'Separando o áudio…', pct: 0 });
       const args = ['-y'];
-      sources.forEach((s) => args.push('-ss', s.in.toFixed(3), '-t', s.dur.toFixed(3), '-i', s.src));
+      sources.forEach((s) => args.push('-ss', s.in.toFixed(3), '-t', (s.dur * (s.speed || 1)).toFixed(3), '-i', s.src));
       const fc = sources.map((s, i) => {
         const ms = Math.max(0, Math.round(s.start * 1000));
-        return `[${i}:a]aresample=16000,aformat=sample_fmts=fltp:channel_layouts=mono,volume=${Math.max(0.2, s.volume ?? 1).toFixed(2)},adelay=${ms}|${ms}[a${i}]`;
+        return `[${i}:a]aresample=16000,aformat=sample_fmts=fltp:channel_layouts=mono,${tempo(s.speed)}volume=${Math.max(0.2, s.volume ?? 1).toFixed(2)},adelay=${ms}|${ms}[a${i}]`;
       });
       fc.push(`${sources.map((_, i) => `[a${i}]`).join('')}amix=inputs=${sources.length}:normalize=0:duration=longest[out]`);
       const wav = path.join(tmp, 'audio.wav');

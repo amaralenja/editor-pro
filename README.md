@@ -23,6 +23,9 @@ Feito para PC fraco: a prévia é leve, os arquivos pesados são otimizados sozi
 - **Comentários**: leia os comentários de cada vídeo, responda (com sugestões da IA), oculte ou apague. Curtir comentário não é possível: o YouTube não libera isso para aplicativos de fora
 - **Chaves seguras**: as chaves da Anthropic e da Zernio ficam criptografadas no seu usuário do Windows e nunca voltam para a tela, o projeto ou o GitHub
 - **Levar as chaves para outro computador**: em Configurações, "Exportar backup" cria um arquivo `.edkeys` trancado com uma senha sua (AES-256). No outro PC, "Importar backup" e a mesma senha. A senha não fica salva em lugar nenhum
+- **Cortar silêncios**: no clipe (ou na narração) clique em "Cortar silêncios" e as pausas da fala somem sozinhas
+- **Música abaixa na voz**: marque a música como "música de fundo" e ela abaixa sozinha quando alguém fala
+- **Velocidade, movimento e transições**: câmera lenta/acelerar (0,5x a 3x, som sem ficar fino), zoom de impacto, aproximar/afastar e transições flash, zoom, chicote e do preto
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y) e **salvamento automático** (abriu de novo, está tudo lá)
 - **Exportar** em HD 1080×1920 ou Leve 720×1280
 - **Atualiza sozinho**: quando sai versão nova, o programa baixa e pede para reiniciar
