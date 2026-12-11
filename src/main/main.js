@@ -865,6 +865,6 @@ handle('yt-moderate', (id, st) => zernio.moderate(id, st));
 handle('yt-comment-delete', (id) => zernio.removeComment(id));
 handle('ai-resposta', (o) => ai.sugerirResposta(o || {}));
 handle('open-external', (url) => {
-  if (!/^https:\/\/(console\.anthropic\.com|platform\.claude\.com|console\.cloud\.google\.com|developers\.google\.com|(www\.)?youtube\.com|studio\.youtube\.com|zernio\.com|docs\.zernio\.com|app\.zernio\.com)\//.test(url)) throw new Error('Link bloqueado');
+  if (!/^https:\/\/(console\.anthropic\.com|platform\.claude\.com|console\.cloud\.google\.com|developers\.google\.com|(www\.)?youtube\.com|studio\.youtube\.com|zernio\.com|docs\.zernio\.com|app\.zernio\.com|elevenlabs\.io)\//.test(url)) throw new Error('Link bloqueado');
   return shell.openExternal(url);
 });

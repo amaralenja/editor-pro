@@ -138,13 +138,30 @@ const Script = (() => {
     out.innerHTML = '';
     const s = S.project.script;
     if (!s) return;
-    const narr = [s.gancho, ...(s.blocos || []).map((b) => b.narracao), s.final].filter(Boolean).join('\n\n');
+    // texto limpo para colar no ElevenLabs: só o que é falado, sem emoji nem marcação; quebra de linha = pausa
+    const narr = [s.gancho, ...(s.blocos || []).map((b) => b.narracao), s.final].filter(Boolean)
+      .map((x) => String(x).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/[*_#"“”]/g, '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean).join('\n\n');
     const words = narr.split(/\s+/).filter(Boolean).length;
+    const copy = () => { navigator.clipboard.writeText(narr); toast('Texto copiado. Cole no ElevenLabs e gere a voz.', 'ok'); };
+    const ta = h('textarea', { class: 'input el-text', rows: 7, readonly: 'readonly', spellcheck: 'false' });
+    ta.value = narr;
+    ta.addEventListener('focus', () => ta.select());
     const box = h('div', { class: 'sc-out' },
       h('div', { class: 'sc-title' }, s.titulo || 'Roteiro'),
-      h('small', { class: 'muted' }, `${words} palavras · cerca de ${Math.round(words / 2.7)} s de narração`),
+      h('div', { class: 'el-card' },
+        h('div', { class: 'el-head' }, icon('mic'), h('b', {}, 'Texto para o ElevenLabs'), h('small', {}, `${words} palavras · ~${Math.round(words / 2.7)} s`)),
+        ta,
+        h('div', { class: 'row' },
+          h('button', { class: 'btn-primary', onclick: copy }, icon('copy'), 'Copiar texto'),
+          h('button', { class: 'btn-ghost', onclick: () => window.api.openExternal('https://elevenlabs.io/app/speech-synthesis/text-to-speech') }, icon('external'), 'Abrir ElevenLabs')),
+        h('ol', { class: 'el-steps' },
+          h('li', {}, 'Copie o texto e cole no ElevenLabs.'),
+          h('li', {}, 'Gere a voz e baixe o arquivo (MP3).'),
+          h('li', {}, 'Volte aqui e clique em "Importar a voz" (ou arraste o arquivo para a aba Mídia).'),
+          h('li', {}, 'Clique em "Montar o vídeo pronto": o editor legenda e busca as fotos e vídeos sozinho.')),
+        h('button', { class: 'btn-ghost wide', onclick: () => $('#btnImport').click() }, icon('upload'), 'Importar a voz')),
       h('div', { class: 'row' },
-        h('button', { class: 'btn-ghost', onclick: () => { navigator.clipboard.writeText(narr); toast('Narração copiada. Agora é só gravar!', 'ok'); } }, icon('copy'), 'Copiar narração'),
         h('button', { class: 'btn-ghost', onclick: placeTexts, title: 'Coloca os textos de tela na linha do tempo' }, icon('text'), 'Textos na tela')));
     const blk = (label, text, extra) => h('div', { class: 'sc-block' }, h('b', {}, label), h('p', {}, text), extra || null);
     if (s.gancho) box.append(blk('Gancho (primeiros 2 s)', s.gancho));
@@ -188,6 +205,7 @@ const Script = (() => {
     if (!r.ok) return toast(r.error, 'err');
     S.project.script = { ...r.data, tema };
     autosave(); render();
+    out.querySelector('.el-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   on('loaded', () => { render(); if (S.project.script?.tema) $('#scTema').value = S.project.script.tema; });
