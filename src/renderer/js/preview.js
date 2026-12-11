@@ -263,6 +263,7 @@ const Preview = (() => {
     let nx = pdrag.x0 + (p.x - pdrag.p0.x) / W, ny = pdrag.y0 + (p.y - pdrag.p0.y) / H;
     if (Math.abs(nx - 0.5) < 0.015) nx = 0.5; // gruda no centro
     pdrag.it.x = clamp(nx, -0.2, 1.2); pdrag.it.y = clamp(ny, -0.2, 1.2);
+    if (pdrag.it.auto) Captions.sync(pdrag.it);
     pdrag.moved = true; dirty = true;
   });
   const endP = () => { if (pdrag) { const m = pdrag.moved; pdrag = null; canvas.style.cursor = ''; if (m) commit(); } };
@@ -275,7 +276,7 @@ const Preview = (() => {
     e.preventDefault();
     const k = e.deltaY < 0 ? 1.06 : 1 / 1.06;
     if (S.sel.type === 'overlay') it.scale = clamp(it.scale * k, 0.05, 3);
-    else it.size = clamp(it.size * k, 20, 300);
+    else { it.size = clamp(it.size * k, 20, 300); if (it.auto) Captions.sync(it); }
     dirty = true; emit('props'); commitSoon();
   }, { passive: false });
 

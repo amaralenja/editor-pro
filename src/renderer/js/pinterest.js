@@ -18,16 +18,12 @@ const Pin = (() => {
   };
   // acha e importa o melhor resultado. tipo: 'foto' | 'video'. skip: pula N resultados bons ("outra foto")
   async function fetchFirst(q, tipo = 'foto', { skip = 0, onStep } = {}) {
+    if (tipo === 'video') return fetchVideo(q, { skip, onStep });
     const items = await search(q);
     let list = items.filter((it) => !usedHashes.has(it.hash));
-    if (tipo === 'video') {
-      const vids = list.filter((it) => it.video && it.pin);
-      if (!vids.length) {
-        if (!logged) throw new Error('Para pôr vídeos do Pinterest, entre na sua conta do Pinterest em Configurações (engrenagem).');
-        throw new Error(`Não achei vídeo no Pinterest para "${q}"`);
-      }
-      list = vids;
-    } else list = list.filter((it) => !it.video);
+    {
+      list = list.filter((it) => !it.video);
+    }
     if (!list.length) list = items.filter((it) => !it.video);
     // fotos em pé e maiores primeiro (o vídeo é vertical)
     if (tipo !== 'video') list = list.map((it, i) => ({ it, s: i - (it.h > it.w * 1.1 ? 3 : 0) })).sort((a, b) => a.s - b.s).map((x) => x.it);
@@ -47,6 +43,28 @@ const Pin = (() => {
     }
     throw new Error(last || `Não achei uma ${tipo === 'video' ? 'vídeo' : 'foto'} boa no Pinterest para "${q}"`);
   }
+  // vídeo do lance: busca na aba de vídeos do Pinterest (não precisa de login)
+  async function fetchVideo(q, { skip = 0, onStep, need = 4 } = {}) {
+    const r = await window.api.pinVideos(q, 24);
+    if (!r.ok) throw new Error(r.error);
+    // prefere vídeos curtos (o lance em si), que cubram a cena; compilações longas vão para o fim da fila
+    const score = (it) => (it.dur && it.dur < need + 0.5 ? 50 : 0) + (it.dur > 90 ? 20 : 0) + (it.dur > 240 ? 40 : 0);
+    const list = r.data.filter((it) => !usedHashes.has(it.vhash)).map((it, i) => ({ it, s: i + score(it) })).sort((a, b) => a.s - b.s).map((x) => x.it);
+    let good = 0, last = null;
+    for (const it of list.slice(0, 6)) {
+      onStep?.('Baixando o vídeo…');
+      const d = await window.api.pinFetchVideo(it);
+      if (!d.ok) { last = d.error; continue; }
+      let m = Object.values(S.project.media).find((x) => x.path === d.data);
+      if (!m) { [m] = await Library.importPaths([d.data]); if (!m) continue; await waitMedia(m.id); }
+      if (S.status[m.id]?.state === 'error' || m.kind !== 'video') continue;
+      if (good++ < skip) continue;
+      usedHashes.add(it.vhash);
+      m.pinQuery = q;
+      return m;
+    }
+    throw new Error(last || `Não achei vídeo no Pinterest para "${q}"`);
+  }
   function reset() { usedHashes.clear(); }
-  return { status, search, fetchFirst, reset, waitMedia };
+  return { status, search, fetchFirst, fetchVideo, reset, waitMedia };
 })();

@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('api', {
   tiktok: (url) => call('tiktok', url),
   pinSearch: (q, limit) => call('pin-search', q, limit),
   pinFetch: (it) => call('pin-fetch', it),
+  pinVideos: (q, limit) => call('pin-videos', q, limit),
+  pinFetchVideo: (it) => call('pin-fetch-video', it),
   pinStatus: () => call('pin-status'),
   pinLogin: () => call('pin-login'),
   pinLogout: () => call('pin-logout'),

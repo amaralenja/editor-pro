@@ -120,7 +120,14 @@ const Captions = (() => {
     for (const x of S.project.texts) if (x.auto) Object.assign(x, { style: t.style, size: t.size, color: t.color, x: t.x, y: t.y, anim: t.anim, hl: t.hl });
     commit(); Preview.refresh(); toast('Visual aplicado em todas as legendas', 'ok');
   }
-  return { run, applyToAll, group };
+  // "mexeu em uma, muda todas": visual, cor, efeito, tamanho e posição iguais em todas as legendas automáticas
+  let linked = localStorage.getItem('capLinked') !== '0';
+  function sync(t) {
+    if (!t || !t.auto || !linked) return;
+    for (const x of S.project.texts) if (x.auto && x !== t) Object.assign(x, { style: t.style, size: t.size, color: t.color, x: t.x, y: t.y, anim: t.anim, hl: t.hl });
+  }
+  const setLinked = (v) => { linked = !!v; localStorage.setItem('capLinked', linked ? '1' : '0'); };
+  return { run, applyToAll, group, sync, isLinked: () => linked, setLinked };
 })();
 
 const Script = (() => {

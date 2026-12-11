@@ -164,7 +164,7 @@ const Montador = (() => {
     st = {
       narr: narr[0].id, music: '', logo: '',
       pick: new Set(L.visuals.map((m) => m.id)),
-      cut: true, caps: true, whoosh: true, manchete: false, capa: true, auto: !L.visuals.length,
+      cut: true, caps: true, whoosh: true, manchete: false, capa: true, auto: !L.visuals.length, videos: true,
       cover: { media: L.visuals[0]?.id || '', l1: sc?.capa?.linha1 || '', l2: sc?.capa?.linha2 || '', emoji: '🤬', circle: null, at: 0.3, focusX: 0.5 },
     };
     const mus = L.audios.find((m) => isMusic(m) && m.id !== st.narr);
@@ -253,6 +253,7 @@ const Montador = (() => {
           h('div', { class: 'field' }, h('span', {}, 'Música de fundo'), sel(L.audios, 'music', 'Sem música')),
           h('div', { class: 'field' }, h('span', {}, 'Logo do canal (aparece embaixo)'), sel(L.images, 'logo', 'Sem logo')),
           chk('auto', 'Buscar as fotos no Pinterest sozinho (uma para cada frase)'),
+          chk('videos', 'Pôr vídeos de lances no meio (também do Pinterest)'),
           h('small', { class: 'p-hint' }, 'Com essa opção, o editor ouve a narração e baixa do Pinterest a foto certa para cada frase. Sem ela, usa as imagens marcadas abaixo.'),
           h('div', { class: 'field' }, h('span', {}, 'Imagens e vídeos (na ordem em que entram)'), L.visuals.length ? grid : h('small', { class: 'p-hint' }, 'Nenhuma imagem importada: o editor vai buscar no Pinterest.')),
           chk('cut', 'Cortar silêncios da narração'),
@@ -387,19 +388,30 @@ const Montador = (() => {
         const say = ([x, y]) => words.filter((w) => w.t0 - t0 >= x - 0.05 && w.t0 - t0 < y - 0.05).map((w) => w.w).join(' ').trim();
         const frases = segs.map(say);
         step('Escolhendo a foto de cada frase…');
-        const logged = await Pin.status(true);
         let buscas = null;
         const tema = [sc0?.titulo, sc0?.gancho, ...(sc0?.blocos || []).map((b) => b.narracao + (b.visual ? ` [foto: ${b.visual}]` : '')), sc0?.final].filter(Boolean).join('\n') || frases.join(' ');
-        const r = await window.api.aiBuscas({ frases, tema, videos: logged });
+        const r = await window.api.aiBuscas({ frases, tema, videos: st.videos });
         if (r.ok && r.data) buscas = r.data;
-        else buscas = frases.map((f) => ({ busca: queryFrom(f, tema + ' ' + frases.join(' ')), tipo: 'foto' }));
+        else {
+          const tudo = tema + ' ' + frases.join(' ');
+          buscas = frases.map((f) => ({ busca: queryFrom(f, tudo), tipo: 'foto' }));
+          if (st.videos && segs.length >= 4) { // sem IA: 2 lances em vídeo no meio, de preferência nas frases de ação
+            const acao = /gol|dribl|lance|jogad|chut|falta|magia|genial|craque|bola no p[ée]/i;
+            const idx = segs.map((_, k) => k).filter((k) => k > 0 && k < segs.length - 1);
+            const pickV = [...idx.filter((k) => acao.test(frases[k])), Math.round(segs.length * 0.35), Math.round(segs.length * 0.7)]
+              .filter((k, i, a) => idx.includes(k) && a.indexOf(k) === i).slice(0, 2);
+            const nome = topName(tudo) || 'futebol';
+            for (const k of pickV) buscas[k] = { busca: `${nome} ${/gol/i.test(frases[k]) ? 'gol' : 'dribles'}`.toLowerCase(), tipo: 'video' };
+          }
+        }
         Pin.reset();
         const got = [];
         for (let k = 0; k < segs.length; k++) {
           step(`Buscando no Pinterest ${k + 1} de ${segs.length}…`);
           let m = null;
-          try { m = await Pin.fetchFirst(buscas[k].busca, buscas[k].tipo); }
-          catch { try { if (buscas[k].tipo === 'video') m = await Pin.fetchFirst(buscas[k].busca, 'foto'); } catch {} }
+          const need = segs[k][1] - segs[k][0];
+          try { m = buscas[k].tipo === 'video' ? await Pin.fetchVideo(buscas[k].busca, { need }) : await Pin.fetchFirst(buscas[k].busca, 'foto'); }
+          catch { try { if (buscas[k].tipo === 'video') m = await Pin.fetchFirst(queryFrom(frases[k], tema + ' ' + frases.join(' ')), 'foto'); } catch {} }
           got.push(m || got[k - 1] || visuals[k % (visuals.length || 1)] || null);
         }
         for (let k = 0; k < got.length; k++) if (!got[k]) got[k] = got.find(Boolean);
@@ -411,7 +423,7 @@ const Montador = (() => {
         const c = { id: uid(), mediaId: m.id, fit: m.width > m.height * 1.05 ? 'blur' : 'cover', zoom, posX: 0, posY: 0, volume: 0, speed: 1, trans: 'corte', filter: 'estadio', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } };
         if (m.kind === 'image') { c.in = 0; c.out = len; c.move = move; }
         else {
-          const off = used[m.id] || 0;
+          const off = used[m.id] || ((m.duration || 0) > len + 3 ? Math.min(1.5, (m.duration - len) * 0.15) : 0); // pula o começo parado
           c.in = (m.duration || len) - off < len ? Math.max(0, (m.duration || len) - len) : off;
           c.out = Math.min(m.duration || len, c.in + len);
           used[m.id] = c.out >= (m.duration || 0) - 0.3 ? 0 : c.out;
@@ -483,6 +495,11 @@ const Montador = (() => {
   }
 
   // busca simples quando não tem IA: nomes próprios da frase (ou do vídeo todo) + "futebol"
+  function topName(tudo) {
+    const n = (tudo.match(/\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{3,}/g) || []).filter((x) => !/^(Deixa|Esse|Essa|Isso|Quem|Depois|Agora|Hoje|Então|Olha|Bola|Ouro|Copa|Real|Madrid|Barcelona|Barça)$/.test(x));
+    const f = {}; for (const x of n) f[x] = (f[x] || 0) + 1;
+    return Object.keys(f).sort((a, b) => f[b] - f[a])[0] || '';
+  }
   function queryFrom(frase, tudo) {
     const nomes = (t) => (t.match(/\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,})*/g) || [])
       .filter((n) => !/^(Em|No|Na|Ele|Ela|Mas|Só|Um|Uma|Deixa|Esse|Essa|Isso|Quem|Que|Foi|Tem|Com|Para|Pra|Depois|Agora|Hoje|Então|Aí|Olha|Bola|Ouro|Copa)$/.test(n));

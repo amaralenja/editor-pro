@@ -146,7 +146,7 @@ Regras:
 - A busca tem de 2 a 6 palavras, com o nome do jogador/clube e o momento (ano, título, lance). Ex.: "ronaldinho bola de ouro 2005", "messi barcelona comemorando", "torcida real madrid aplaudindo ronaldinho".
 - Mostre a pessoa ou o momento de que a frase fala. Se a frase não cita ninguém, use o assunto principal do vídeo.
 - Não repita a mesma busca em frases seguidas: varie o ângulo (comemorando, com a taça, de perfil, com a camisa do clube).
-- ${videos ? 'Em 1 ou 2 frases com ação (gol, drible, lance, comemoração), use tipo "video" para pôr um vídeo curto do lance. No resto, "foto".' : 'Use sempre tipo "foto".'}
+- ${videos ? 'Em 2 ou 3 frases do meio (nunca a primeira nem a última), de preferência as que falam de jogada, gol, drible, talento ou magia, use tipo "video": um lance real da pessoa jogando chama atenção. A busca de vídeo é curta e de jogo: "ronaldinho dribles", "messi gol barcelona", "neymar caneta". No resto, "foto".' : 'Use sempre tipo "foto".'}
 - Devolva EXATAMENTE uma cena por frase, na mesma ordem.`;
   const user = `${tema ? `Assunto do vídeo:\n<assunto>\n${String(tema).slice(0, 4000)}\n</assunto>\n\n` : ''}Frases (${frases.length}):\n${JSON.stringify(frases)}`;
   const r = await parse({ system, user, schema, effort: 'low', maxTokens: 6000 });
@@ -163,7 +163,7 @@ const obj = (props, req = []) => ({ type: 'object', properties: props, required:
 const CENA = { type: 'integer', description: 'Número da cena, como aparece em "cenas" no estado do vídeo (a capa é a cena 1 quando existe).' };
 const CHAT_TOOLS = [
   { name: 'ver_projeto', description: 'Lê o estado atual do vídeo: cenas (com o que é falado em cada uma), legenda, textos, áudios e capa. Use depois de mudanças grandes para conferir.', input_schema: obj({}) },
-  { name: 'trocar_cena', description: 'Busca no Pinterest e troca a foto ou o vídeo de uma cena, mantendo a duração. Vídeo só funciona se o Pinterest estiver conectado.', input_schema: obj({ cena: CENA, busca: { type: 'string', description: 'Busca de 2 a 6 palavras, ex.: "ronaldinho bola de ouro 2005"' }, tipo: { type: 'string', enum: ['foto', 'video'] }, pular: { type: 'integer', description: 'Quantos resultados pular (use 1, 2… quando a pessoa pedir "outra foto")' } }, ['cena', 'busca', 'tipo']) },
+  { name: 'trocar_cena', description: 'Busca no Pinterest e troca a foto ou o vídeo de uma cena, mantendo a duração. Vídeo = um lance real (drible, gol) da aba de vídeos do Pinterest, sem som.', input_schema: obj({ cena: CENA, busca: { type: 'string', description: 'Busca de 2 a 6 palavras, ex.: "ronaldinho bola de ouro 2005"' }, tipo: { type: 'string', enum: ['foto', 'video'] }, pular: { type: 'integer', description: 'Quantos resultados pular (use 1, 2… quando a pessoa pedir "outra foto")' } }, ['cena', 'busca', 'tipo']) },
   { name: 'editar_cena', description: 'Muda o movimento, a transição de entrada, o filtro de cor ou o zoom de uma cena. Transição diferente de "corte" ganha whoosh.', input_schema: obj({ cena: CENA, movimento: { type: 'string', enum: MOV }, transicao: { type: 'string', enum: TRANS }, filtro: { type: 'string', enum: FILT }, zoom: { type: 'number', description: '1 = normal, até 2.5' } }, ['cena']) },
   { name: 'dividir_cena', description: 'Divide uma cena em duas no meio (depois dá para trocar a imagem de uma das metades).', input_schema: obj({ cena: CENA }, ['cena']) },
   { name: 'apagar_cena', description: 'Tira uma cena; a cena vizinha (foto) estica para cobrir o tempo e a narração não sai de sincronia.', input_schema: obj({ cena: CENA }, ['cena']) },
@@ -177,7 +177,7 @@ const CHAT_SYSTEM = `Você é o assistente de edição do Editor PRO, um editor 
 - Cada pedido do usuário vem com <estado_do_video>: as cenas numeradas (com o texto falado em cada uma), legenda, textos, áudios e capa. Use os números das cenas de lá.
 - Faça a mudança direto, sem pedir confirmação, a não ser que o pedido seja ambíguo de verdade. Se pedir algo em "todas as cenas", faça em todas.
 - Para trocar imagem use buscas específicas (nome do jogador + momento). Se a pessoa disser "não é ele"/"outra foto", busque de novo com "pular" maior ou outra busca.
-- Quando a pessoa pedir "um vídeo" no meio, use trocar_cena com tipo "video" numa cena com ação; se não der (Pinterest não conectado), explique que precisa entrar no Pinterest em Configurações.
+- Quando a pessoa pedir "um vídeo" (dele jogando, um drible, um gol), use trocar_cena com tipo "video" e uma busca curta de jogo ("ronaldinho dribles", "messi gol"). Se ela não disser a cena, escolha uma do meio que fale de jogada.
 - Depois de mudar, responda em 1 ou 2 frases curtas em português do Brasil, falando como gente ("Troquei a foto da cena 3 pelo Messi com a Bola de Ouro."). Nada de listas longas nem de explicar as ferramentas.
 - Você não vê as imagens: só o nome do arquivo e a busca. Se a pessoa reclamar de uma foto, troque.
 - Não invente o que não fez. Se uma ferramenta der erro, diga o que aconteceu em palavras simples.`;

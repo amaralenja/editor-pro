@@ -445,7 +445,15 @@ const Props = (() => {
 
   function renderText(t) {
     const st = TEXT_STYLES[t.style] || TEXT_STYLES.titulo;
-    box.append(headFor(null, 'Texto', st.label));
+    const sy = () => Captions.sync(t); // legenda: muda todas juntas
+    box.append(headFor(null, t.auto ? 'Legenda' : 'Texto', st.label));
+    if (t.auto) {
+      const ck = h('input', { type: 'checkbox' });
+      ck.checked = Captions.isLinked();
+      ck.addEventListener('change', () => { Captions.setLinked(ck.checked); if (ck.checked) { sy(); commit(); Preview.refresh(); } });
+      box.append(h('div', { class: 'tipbox' }, h('label', { class: 'check' }, ck, ' Mudar todas as legendas juntas'),
+        h('small', {}, 'Ligado: o que você mudar aqui (fonte, cor, efeito, tamanho, posição) vale para todas. Arrastar a legenda na tela também. O texto continua sendo de cada uma.')));
+    }
     const ta = h('textarea', { class: 'input', rows: 3, spellcheck: 'false' });
     ta.value = t.text;
     ta.addEventListener('input', () => { t.text = ta.value; Preview.refresh(); });
@@ -455,7 +463,7 @@ const Props = (() => {
     const grid = h('div', { class: 'style-grid' });
     for (const [k, s] of Object.entries(TEXT_STYLES)) {
       const b = h('button', { class: k === t.style ? 'on' : '', title: s.label }, styleThumb(k, k === 'nome' ? 'NOME' : s.sample.split(' ').slice(0, 2).join(' '), 78, 34));
-      b.addEventListener('click', () => { t.style = k; t.color = ''; commit(); Preview.refresh(); });
+      b.addEventListener('click', () => { t.style = k; t.color = ''; sy(); commit(); Preview.refresh(); });
       grid.append(b);
     }
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Estilo'), grid));
@@ -463,7 +471,7 @@ const Props = (() => {
     const curColor = t.color || st.color;
     for (const c of SWATCHES) {
       const b = h('button', { class: c.toLowerCase() === curColor.toLowerCase() ? 'on' : '', style: { background: c }, title: c });
-      b.addEventListener('click', () => { t.color = c; commit(); Preview.refresh(); });
+      b.addEventListener('click', () => { t.color = c; sy(); commit(); Preview.refresh(); });
       sw.append(b);
     }
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Cor do ' + st.colorIs), sw));
@@ -471,7 +479,7 @@ const Props = (() => {
     const fx = h('div', { class: 'chips' });
     for (const [k, lbl] of Object.entries(TEXT_ANIMS)) {
       const b = h('button', { class: 'chip' + ((t.anim || 'nenhum') === k ? ' on' : '') }, lbl);
-      b.addEventListener('click', () => { t.anim = k; commit(); Preview.refresh(); if (k !== 'nenhum') Preview.playRange?.(t.start, Math.min(t.dur, 2.5)); });
+      b.addEventListener('click', () => { t.anim = k; sy(); commit(); Preview.refresh(); if (k !== 'nenhum') Preview.playRange?.(t.start, Math.min(t.dur, 2.5)); });
       fx.append(b);
     }
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, icon('effects'), 'Efeito'), fx));
@@ -480,17 +488,16 @@ const Props = (() => {
       const curHl = t.hl || st.hl || '#facc15';
       for (const c of SWATCHES.slice(0, -1)) {
         const b = h('button', { class: c.toLowerCase() === curHl.toLowerCase() ? 'on' : '', style: { background: c }, title: c });
-        b.addEventListener('click', () => { t.hl = c; commit(); Preview.refresh(); });
+        b.addEventListener('click', () => { t.hl = c; sy(); commit(); Preview.refresh(); });
         hs.append(b);
       }
       box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Cor da palavra falada'), hs));
     }
-    box.append(slider({ label: 'Tamanho', min: 30, max: 220, step: 1, value: t.size, fmt: (v) => Math.round(v), onInput: (v) => { t.size = v; } }));
+    box.append(slider({ label: 'Tamanho', min: 30, max: 220, step: 1, value: t.size, fmt: (v) => Math.round(v), onInput: (v) => { t.size = v; sy(); } }));
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Posição'),
-      seg([[0.15, 'Topo'], [0.5, 'Meio'], [0.75, 'Embaixo']], [0.15, 0.5, 0.75].find((v) => Math.abs(v - t.y) < 0.01), (v) => { t.y = v; commit(); Preview.refresh(); }, 'three')));
-    box.append(slider({ label: 'Ajuste fino da altura', min: 0.03, max: 0.97, step: 0.005, value: t.y, fmt: (v) => Math.round(v * 100) + '%', onInput: (v) => { t.y = v; } }));
-    box.append(slider({ label: 'Posição horizontal', min: 0.1, max: 0.9, step: 0.005, value: t.x ?? 0.5, fmt: (v) => (Math.abs(v - 0.5) < 0.006 ? 'centro' : Math.round(v * 100) + '%'), onInput: (v) => { t.x = v; } }));
-    if (t.auto) box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => Captions.applyToAll(t) }, icon('cc'), 'Aplicar visual e efeito em todas as legendas')));
+      seg([[0.15, 'Topo'], [0.5, 'Meio'], [0.75, 'Embaixo']], [0.15, 0.5, 0.75].find((v) => Math.abs(v - t.y) < 0.01), (v) => { t.y = v; sy(); commit(); Preview.refresh(); }, 'three')));
+    box.append(slider({ label: 'Ajuste fino da altura', min: 0.03, max: 0.97, step: 0.005, value: t.y, fmt: (v) => Math.round(v * 100) + '%', onInput: (v) => { t.y = v; sy(); } }));
+    box.append(slider({ label: 'Posição horizontal', min: 0.1, max: 0.9, step: 0.005, value: t.x ?? 0.5, fmt: (v) => (Math.abs(v - 0.5) < 0.006 ? 'centro' : Math.round(v * 100) + '%'), onInput: (v) => { t.x = v; sy(); } }));
     const inp = h('input', { class: 'input num', type: 'number', min: 0.3, max: 600, step: 0.5, value: t.dur.toFixed(1) });
     inp.addEventListener('change', () => { t.dur = clamp(+inp.value || 3, 0.3, 600); commit(); });
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração (segundos)'), inp));

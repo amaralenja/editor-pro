@@ -589,6 +589,51 @@ function pinSearch(q, limit = 30) {
   pinBusy = job.catch(() => {});
   return job;
 }
+// vídeos: a aba de vídeos do Pinterest funciona sem login; a capinha do vídeo tem o mesmo código do arquivo
+const PIN_VSCRAPE = `(() => [...document.querySelectorAll('video')].map((v) => {
+  const m = (v.poster || '').match(/thumbnails\\/[^/]+\\/([0-9a-f]{2}\\/[0-9a-f]{2}\\/[0-9a-f]{2}\\/[0-9a-f]{20,})/);
+  if (!m) return null;
+  const card = v.closest('[data-test-id="pinrep-video"], [data-test-id="gated-pin-rep"], [data-grid-item]');
+  const t = ((card && card.innerText) || '').match(/(\\d{1,2}):(\\d{2})/);
+  const a = card && card.querySelector('a[href*="/pin/"]');
+  return { vhash: m[1], dur: v.duration && isFinite(v.duration) ? v.duration : t ? +t[1] * 60 + +t[2] : 0, pin: a ? ((a.getAttribute('href') || '').match(/\\/pin\\/(\\d+)/) || [])[1] || null : null, alt: ((card && card.innerText) || '').replace(/\\s+/g, ' ').slice(0, 120) };
+}).filter(Boolean))()`;
+function pinSearchVideos(q, limit = 24) {
+  q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!q) throw new Error('Diga o que buscar no Pinterest');
+  const job = pinBusy.then(async () => {
+    const w = pinWindow();
+    try { await w.loadURL('https://br.pinterest.com/search/videos/?q=' + encodeURIComponent(q) + '&rs=typed'); }
+    catch (e) { log('pin video search', e.message); throw new Error('Não consegui abrir o Pinterest. Confira a internet.'); }
+    const seen = new Map();
+    const grab = async () => { for (const it of await w.webContents.executeJavaScript(PIN_VSCRAPE).catch(() => [])) { const o = seen.get(it.vhash); if (!o || (!o.dur && it.dur)) seen.set(it.vhash, it); } };
+    for (let i = 0; i < 24 && seen.size < Math.min(limit, 8); i++) { await sleep(500); await grab(); }
+    await sleep(1200); await grab(); // dá tempo de ler a duração
+    for (let s = 0; s < 2 && seen.size < limit; s++) { await w.webContents.executeJavaScript('window.scrollBy(0, 1800)').catch(() => {}); await sleep(1300); await grab(); }
+    if (!seen.size) throw new Error(`Não achei vídeo no Pinterest para "${q}"`);
+    return [...seen.values()].slice(0, limit);
+  });
+  pinBusy = job.catch(() => {});
+  return job;
+}
+async function pinFetchVideo(it) {
+  const vh = String(it?.vhash || '');
+  if (!/^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{20,}$/.test(vh)) throw new Error('Vídeo inválido');
+  fs.mkdirSync(PIN_DIR, { recursive: true });
+  const f = path.join(PIN_DIR, `pinterest_v_${vh.split('/').pop().slice(0, 16)}.mp4`);
+  if (fs.existsSync(f) && fs.statSync(f).size > 50000) return f;
+  for (const kind of ['mc', 'iht']) {
+    try {
+      const buf = await getUrl(`https://v1.pinimg.com/videos/${kind}/720p/${vh}.mp4`, 'buf');
+      if (buf.length > 50000) { fs.writeFileSync(f, buf); return f; }
+    } catch {}
+  }
+  for (const kind of ['iht', 'mc']) { // sem mp4 pronto: junta o streaming
+    const r = await ff(['-y', '-user_agent', UA, '-i', `https://v1.pinimg.com/videos/${kind}/hls/${vh}.m3u8`, '-c', 'copy', '-bsf:a', 'aac_adtstoasc', f]);
+    if (r.code === 0 && fs.existsSync(f) && fs.statSync(f).size > 50000) return f;
+  }
+  throw new Error('Não consegui baixar esse vídeo do Pinterest.');
+}
 async function pinFetch(it) {
   if (!it || !/^[0-9a-f/]+\.\w+$/.test(String(it.hash || ''))) throw new Error('Pin inválido');
   if (it.video && it.pin) {
@@ -651,6 +696,8 @@ handle('make-proxy', (info) => makeProxy(info));
 handle('exists', (paths) => paths.map((p) => { try { return fs.existsSync(p); } catch { return false; } }));
 handle('pin-search', (q, limit) => pinSearch(q, limit));
 handle('pin-fetch', (it) => pinFetch(it));
+handle('pin-videos', (q, limit) => pinSearchVideos(q, limit));
+handle('pin-fetch-video', (it) => pinFetchVideo(it));
 handle('pin-status', () => pinLogged());
 handle('pin-login', () => pinLogin());
 handle('pin-logout', () => pinLogout());
