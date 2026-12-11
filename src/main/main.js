@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -71,7 +71,7 @@ function createWindow() {
   win.on('focus', () => {
     try {
       const txt = clipboard.readText().trim();
-      if (txt && txt !== lastClip && /^https?:\/\/(www\.|vm\.|vt\.|m\.)?tiktok\.com\//i.test(txt) && txt.length < 400) {
+      if (txt && txt !== lastClip && (/^https?:\/\/(www\.|vm\.|vt\.|m\.)?tiktok\.com\//i.test(txt) || /^https?:\/\/([a-z]{2,3}\.|www\.)?(pinterest\.[a-z.]+\/pin\/|pin\.it\/)/i.test(txt)) && txt.length < 400) {
         lastClip = txt;
         send('tiktok-clipboard', txt);
       }
@@ -458,7 +458,7 @@ function updateYtDlp() {
   return ytUpdating;
 }
 
-async function downloadTikTok(url) {
+async function downloadTikTok(url, dir = DL_DIR) {
   url = String(url || '').trim();
   if (!/^https?:\/\//i.test(url)) throw new Error('Cole um link válido (começando com https://)');
   if (!fs.existsSync(YTDLP)) throw new Error('Baixador não encontrado. Reinstale o programa.');
@@ -469,7 +469,7 @@ async function downloadTikTok(url) {
       url, '--no-playlist', '--newline', '--progress', '--no-mtime', '--restrict-filenames',
       '-S', 'vcodec:h264,res:1080,acodec:m4a', '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
       '--ffmpeg-location', FFMPEG,
-      '-o', path.join(DL_DIR, '%(uploader).40s_%(id)s.%(ext)s'),
+      '-o', path.join(dir, dir === DL_DIR ? '%(uploader).40s_%(id)s.%(ext)s' : 'pinterest_%(id)s.%(ext)s'),
       '--print', 'after_move:filepath',
     ], {
       onLine: (l) => {
@@ -485,6 +485,54 @@ async function downloadTikTok(url) {
   if (!file) { send('tiktok-progress', { pct: 0, msg: 'Atualizando o baixador e tentando de novo…' }); await updateYtDlp(); file = await attempt(); }
   if (!file) throw new Error('Não consegui baixar. Confira se o link está certo e se o vídeo é público.');
   return file;
+}
+
+// ---------- Pinterest: foto no tamanho original ou vídeo ----------
+const PIN_DIR = path.join(BASE_DIR, 'Downloads Pinterest');
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+async function getUrl(url, kind) {
+  const r = await net.fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'pt-BR,pt;q=0.9' }, redirect: 'follow' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return kind === 'buf' ? Buffer.from(await r.arrayBuffer()) : { text: await r.text(), url: r.url || url };
+}
+async function downloadPinterest(url) {
+  url = String(url || '').trim();
+  if (!/^https?:\/\/([a-z]{2,3}\.|www\.)?(pinterest\.[a-z.]+|pin\.it)\//i.test(url)) throw new Error('Cole o link de um pin do Pinterest');
+  send('tiktok-progress', { pct: 10, msg: 'Abrindo o pin…' });
+  let page;
+  try { page = await getUrl(url); } catch (e) { log('pin page', e.message); throw new Error('Não consegui abrir esse pin. Confira o link e a internet.'); }
+  const html = page.text;
+  const id = ((page.url.match(/\/pin\/(?:[^/]*--)?(\d+)/) || url.match(/\/pin\/(?:[^/]*--)?(\d+)/) || [])[1]) || String(Date.now());
+  fs.mkdirSync(PIN_DIR, { recursive: true });
+  // pin de vídeo: o yt-dlp baixa
+  if (/v\d*\.pinimg\.com\\?\/videos\\?\//.test(html)) {
+    send('tiktok-progress', { pct: 20, msg: 'É um vídeo · baixando…' });
+    return downloadTikTok(/^https?:/.test(page.url) ? page.url : url, PIN_DIR);
+  }
+  const og = (html.match(/property="og:image"[^>]*content="([^"]+)"/) || html.match(/content="([^"]+)"[^>]*property="og:image"/) || [])[1];
+  if (!og) throw new Error('Esse pin não tem foto nem vídeo para baixar.');
+  const hash = (og.match(/pinimg\.com\/[^/]+\/(.+)$/) || [])[1];
+  const tries = hash ? ['originals', '1200x', '736x'].map((s) => `https://i.pinimg.com/${s}/${hash}`) : [og];
+  for (const u of tries) {
+    for (const ext of u.includes('/originals/') ? ['', '.png', '.webp'] : ['']) {
+      const src = ext ? u.replace(/\.\w+$/, ext) : u;
+      try {
+        send('tiktok-progress', { pct: 60, msg: 'Baixando a foto…' });
+        const buf = await getUrl(src, 'buf');
+        if (buf.length < 2000) continue;
+        const e = (src.match(/\.(jpe?g|png|webp|gif)$/i) || [, 'jpg'])[1].toLowerCase();
+        const f = path.join(PIN_DIR, `pinterest_${id}.${e === 'jpeg' ? 'jpg' : e}`);
+        fs.writeFileSync(f, buf);
+        if (e === 'webp' || e === 'gif') { // vira jpg para o editor abrir em qualquer PC
+          const j = f.replace(/\.\w+$/, '.jpg');
+          const r = await ff(['-y', '-i', f, '-frames:v', '1', '-q:v', '2', j]);
+          if (r.code === 0) { fs.unlinkSync(f); return j; }
+        }
+        return f;
+      } catch {}
+    }
+  }
+  throw new Error('Não consegui baixar a foto desse pin.');
 }
 
 // ---------- atualização automática ----------
@@ -523,7 +571,7 @@ handle('pick-media', async () => {
 handle('probe', (p) => probe(p));
 handle('make-proxy', (info) => makeProxy(info));
 handle('exists', (paths) => paths.map((p) => { try { return fs.existsSync(p); } catch { return false; } }));
-handle('tiktok', (url) => downloadTikTok(url));
+handle('tiktok', (url) => /pinterest\.|pin\.it\//i.test(String(url)) ? downloadPinterest(url) : downloadTikTok(url));
 handle('choose-export', async (name) => {
   const r = await dialog.showSaveDialog(win, { title: 'Salvar vídeo', defaultPath: path.join(EXPORT_DIR, name), filters: [{ name: 'Vídeo MP4', extensions: ['mp4'] }] });
   return r.canceled ? null : r.filePath;

@@ -68,6 +68,15 @@ Como um roteiro bom funciona:
 - Hashtags: de 4 a 8, sem espaço, começando com #, incluindo #futebol.
 - "capa": a frase gigante da capa do Short, em CAIXA ALTA, dividida em duas linhas curtas (linha1 e linha2, de 1 a 4 palavras cada). Tem que dar vontade de clicar sem entregar o final: provocação, pergunta ou a frase mais forte do assunto (ex.: linha1 "DETONOU O RAPHINHA", linha2 "AO VIVO NA TV"). A linha2 fica em amarelo.
 
+Se o formato for COMPARAÇÃO (X vs Y) — "quem foi melhor?":
+- Gancho = a pergunta que divide a torcida, com os dois nomes (ex.: "O Ronaldinho foi mais genial que o Messi no Barcelona?"), e logo em seguida "Deixa tua opinião aí nos comentários".
+- Depois alterne: um bloco com o melhor argumento de um, outro bloco com o melhor do outro, cada um com UM fato forte e certo (título, número, momento marcante). De 2 a 3 argumentos para cada lado.
+- Seja justo com os dois: o vídeo não dá a resposta, deixa a torcida brigar nos comentários.
+- Perto do fim, uma frase de efeito que resume a diferença (ex.: "Um tem os números. O outro tinha a magia.").
+- Final = a pergunta de novo, direta (ex.: "E aí: quem foi maior no Barça?").
+- "visual" de cada bloco: diga a foto que deve aparecer (ex.: "foto do Ronaldinho com a Bola de Ouro"), para a pessoa buscar no Pinterest.
+- "capa": linha1 com os dois nomes ("RONALDINHO OU MESSI?"), linha2 a pergunta curta ("QUEM FOI MAIOR?").
+
 Se o formato for POLÊMICA / OPINIÃO:
 - Gancho com verbo forte e o nome de quem falou e de quem é o alvo (ex.: "O Roger Flores DETONOU o Raphinha depois da última declaração."). 
 - Logo depois do gancho, peça a opinião: "Deixa tua opinião aí nos comentários".

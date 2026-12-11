@@ -178,7 +178,7 @@ function showTab(name) {
     bar.style.width = pct + '%';
     status.textContent = label + (msg || `Baixando… ${Math.round(pct)}%`);
   });
-  const linksIn = (txt) => (String(txt).match(/https?:\/\/[^\s"'<>]+/g) || []).filter((u) => /tiktok\.com\//i.test(u));
+  const linksIn = (txt) => (String(txt).match(/https?:\/\/[^\s"'<>]+/g) || []).filter((u) => /tiktok\.com\/|pinterest\.[a-z.]+\/pin\/|pin\.it\//i.test(u));
   function enqueue(urls) {
     let n = 0;
     for (const u of urls) if (!queue.includes(u)) { queue.push(u); n++; }
@@ -199,15 +199,16 @@ function showTab(name) {
       if (!r.ok) { toast(r.error, 'err'); continue; }
       seen.add(url);
       status.textContent = label + 'Pronto! Importando…';
-      await Library.importPaths([r.data]);
+      const [m] = await Library.importPaths([r.data]);
+      if (m && m.kind === 'image' && m.width && Math.max(m.width, m.height) < 900) toast(`Foto pequena (${m.width}x${m.height}): no vídeo ela pode ficar borrada. Procure a mesma foto em tamanho maior no Pinterest.`);
       ok++;
     }
     busy = false; btn.disabled = false; prog.hidden = true;
-    if (ok) { showTab('media'); toast(ok > 1 ? `${ok} vídeos do TikTok baixados e importados ⚽` : 'Vídeo do TikTok baixado e importado ⚽', 'ok'); }
+    if (ok) { showTab('media'); toast(ok > 1 ? `${ok} arquivos baixados e importados ⚽` : 'Baixado e importado ⚽', 'ok'); }
   }
   function go() {
     const urls = linksIn(input.value);
-    if (!urls.length) { input.focus(); toast('Cole o link do vídeo do TikTok'); return; }
+    if (!urls.length) { input.focus(); toast('Cole o link do TikTok ou do pin do Pinterest'); return; }
     input.value = '';
     enqueue(urls);
   }
@@ -220,10 +221,10 @@ function showTab(name) {
   window.api.onTiktokClipboard((d) => {
     const url = typeof d === 'string' ? d.trim() : d?.url;
     if (!url || seen.has(url) || queue.includes(url)) return;
-    if (auto.checked) { enqueue([url]); toast('Link do TikTok copiado · baixando para a biblioteca…'); return; }
+    if (auto.checked) { enqueue([url]); toast((/pin/i.test(url) ? 'Link do Pinterest' : 'Link do TikTok') + ' copiado · baixando para a biblioteca…'); return; }
     seen.add(url);
     const t = h('div', { class: 'toast', style: { pointerEvents: 'auto', display: 'flex', gap: '10px', alignItems: 'center' } },
-      'Link do TikTok copiado.',
+      (/pin/i.test(url) ? 'Link do Pinterest' : 'Link do TikTok') + ' copiado.',
       h('button', { class: 'btn-primary', style: { height: '30px' }, onclick: () => { seen.delete(url); enqueue([url]); t.remove(); } }, 'Baixar'));
     $('#toasts').append(t);
     setTimeout(() => t.remove(), 9000);

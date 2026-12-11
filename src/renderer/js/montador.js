@@ -314,29 +314,82 @@ const Montador = (() => {
       P.audio.push(narr);
       if (st.cut) { step('Cortando silêncios…'); try { await SilenceCut.raw(narr); } catch {} }
       const D = P.audio.filter((a) => a.lane === 0).reduce((s, a) => Math.max(s, a.start + a.dur), 0) - t0;
-      // 3) imagens: cada uma de 2 a 4 s, em ordem, repetindo se faltar
+      // legenda antes das imagens: assim cada imagem troca no começo de uma frase
+      let capsDone = false;
+      if (st.caps) {
+        step('Ouvindo a narração…');
+        commit();
+        $('#capStyle').value = 'amarela';
+        $('#capAnim').value = 'pop';
+        await Captions.run();
+        for (const x of S.project.texts) if (x.auto) { x.y = 0.74; x.size = 64; }
+        capsDone = S.project.texts.some((x) => x.auto);
+      }
+      // 3) imagens: uma por frase da narração, na ordem (fallback: de 2 a 4 s cada)
       step('Montando as imagens…');
-      const L = clamp(D / visuals.length, 2, 4);
+      const words = (Array.isArray(S.project.transcript) ? S.project.transcript : []).filter((w) => w && w.w && w.w.trim());
+      const phraseStarts = S.project.texts.filter((x) => x.auto).map((x) => x.start - t0).filter((x) => x > 0.3).sort((a, b) => a - b);
+      let segs = [];
+      if (words.length) {
+        let s0 = 0;
+        words.forEach((w, i) => {
+          const nx = words[i + 1];
+          if (nx && (/[.!?]["”']?$/.test(w.w.trim()) || nx.t0 - w.t1 > 0.45)) { const cut = nx.t0 - t0; if (cut > s0 + 0.3 && cut < D - 0.3) { segs.push([s0, cut]); s0 = cut; } }
+        });
+        segs.push([s0, D]);
+      }
+      // frase curta junta com a vizinha (duas curtas seguidas viram uma; senão gruda na anterior)
+      for (let guard = 0; guard < 50; guard++) {
+        const i = segs.findIndex(([x, y]) => y - x < 2.4);
+        if (i < 0 || segs.length < 2) break;
+        const len = (j) => segs[j] ? segs[j][1] - segs[j][0] : 1e9;
+        const j = i === 0 ? 1 : (i + 1 < segs.length && len(i + 1) < 2.4) ? i + 1 : i - 1;
+        const [a1, b1] = [Math.min(i, j), Math.max(i, j)];
+        segs.splice(a1, 2, [segs[a1][0], segs[b1][1]]);
+      }
+      // ponto de corte bom dentro de um trecho: começo de legenda perto do meio
+      const midCut = ([x, y]) => {
+        const want = (x + y) / 2;
+        const c = phraseStarts.filter((p) => p > x + 1.5 && p < y - 1.5).sort((p, q) => Math.abs(p - want) - Math.abs(q - want))[0];
+        return c ?? (y - x > 4 ? want : null);
+      };
+      if (segs.length >= 2) {
+        // sobrou imagem: divide os trechos mais longos para usar todas
+        while (segs.length < visuals.length) {
+          const i = segs.reduce((bi, sg, j) => (sg[1] - sg[0] > segs[bi][1] - segs[bi][0] ? j : bi), 0);
+          const c = midCut(segs[i]);
+          if (c == null) break;
+          segs.splice(i, 1, [segs[i][0], c], [c, segs[i][1]]);
+        }
+      } else {
+        segs = []; // sem pontuação: trechos de 2 a 4 s
+        const L = clamp(D / visuals.length, 2, 4);
+        for (let x = 0; x < D - 0.05;) { let len = Math.min(L, D - x); if (D - x - len < 1.2) len = D - x; segs.push([x, x + len]); x += len; }
+      }
       const used = {};
-      let t = 0, k = 0;
-      while (t < D - 0.05 && k < 400) {
-        const m = visuals[k % visuals.length];
-        let len = Math.min(L, D - t);
-        if (D - t - len < 1.2) len = D - t; // não deixa sobrar um pedaço minúsculo no fim
-        const c = { id: uid(), mediaId: m.id, fit: m.width > m.height * 1.05 ? 'blur' : 'cover', zoom: 1, posX: 0, posY: 0, volume: 0, speed: 1, trans: 'corte', filter: 'estadio', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } };
-        if (m.kind === 'image') { c.in = 0; c.out = len; c.move = k % 2 ? 'afastar' : 'aproximar'; }
+      const addClip = (m, len, move, zoom = 1) => {
+        const c = { id: uid(), mediaId: m.id, fit: m.width > m.height * 1.05 ? 'blur' : 'cover', zoom, posX: 0, posY: 0, volume: 0, speed: 1, trans: 'corte', filter: 'estadio', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } };
+        if (m.kind === 'image') { c.in = 0; c.out = len; c.move = move; }
         else {
           const off = used[m.id] || 0;
-          const avail = Math.max(0.5, (m.duration || len) - off);
-          if (avail < len) { c.in = Math.max(0, (m.duration || len) - len); } else c.in = off;
+          c.in = (m.duration || len) - off < len ? Math.max(0, (m.duration || len) - len) : off;
           c.out = Math.min(m.duration || len, c.in + len);
-          len = c.out - c.in;
           used[m.id] = c.out >= (m.duration || 0) - 0.3 ? 0 : c.out;
           c.move = 'nenhum';
         }
         P.video.push(c);
-        t += len; k++;
-      }
+        return c.out - c.in;
+      };
+      let placed = 0;
+      segs.forEach(([x, y], k) => {
+        const m = visuals[k % visuals.length];
+        const want = y - placed;
+        const c = m.kind === 'image' && want > 6.5 ? midCut([placed, y]) : null;
+        if (c != null) { // trecho longo: a mesma foto em dois enquadramentos
+          placed += addClip(m, c - placed, 'aproximar');
+          placed += addClip(m, y - placed, 'afastar', 1.15);
+        } else placed += addClip(m, want, k % 2 ? 'afastar' : 'aproximar');
+      });
       // 4) flash depois do gancho
       const sc = S.project.script;
       const hookT = sc?.gancho ? sc.gancho.split(/\s+/).filter(Boolean).length / 2.7 : 3;
@@ -365,7 +418,7 @@ const Montador = (() => {
       commit();
       Preview.seek(0);
       // 8) legenda amarela
-      if (st.caps) {
+      if (st.caps && !capsDone) {
         step('Fazendo a legenda…');
         $('#capStyle').value = 'amarela';
         $('#capAnim').value = 'pop';
