@@ -163,10 +163,7 @@ function showTab(name) {
 (() => {
   const box = $('#textPresets');
   for (const [key, st] of Object.entries(TEXT_STYLES)) {
-    const sample = key === 'nome'
-      ? h('div', { class: 'tp-nome' }, h('i'), h('span', {}, st.sample))
-      : h('div', { class: st.css }, st.sample);
-    const b = h('button', { class: 'tpreset', title: 'Adicionar ' + st.label }, sample, h('small', {}, st.label));
+    const b = h('button', { class: 'tpreset', title: 'Adicionar ' + st.label }, h('div', { class: 'tp-canvas' }, styleThumb(key, st.sample, 116, 46)), h('small', {}, st.label));
     b.addEventListener('click', () => Actions.addText(key));
     box.append(b);
   }
@@ -312,6 +309,7 @@ const Props = (() => {
     box.append(slider({ label: 'Posição horizontal', min: -1, max: 1, step: 0.01, value: c.posX, fmt: (v) => (Math.abs(v) < 0.01 ? 'centro' : v < 0 ? 'esquerda ' + pct(-v) : 'direita ' + pct(v)), onInput: (v) => { c.posX = v; } }));
     box.append(slider({ label: 'Posição vertical', min: -1, max: 1, step: 0.01, value: c.posY, fmt: (v) => (Math.abs(v) < 0.01 ? 'centro' : v < 0 ? 'cima ' + pct(-v) : 'baixo ' + pct(v)), onInput: (v) => { c.posY = v; } }));
     box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => { c.zoom = 1; c.posX = 0; c.posY = 0; commit(); Preview.refresh(); } }, icon('center'), 'Centralizar de novo')));
+    box.append(filterSection(c, m));
     if (!isImg) {
       if (m.hasAudio) box.append(slider({ label: 'Volume do vídeo', min: 0, max: 2, step: 0.01, value: c.volume, fmt: (v) => (v === 0 ? 'mudo' : pct(v)), onInput: (v) => { c.volume = v; } }));
       else box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Volume', h('b', {}, 'sem som'))));
@@ -323,6 +321,37 @@ const Props = (() => {
     }
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração no vídeo', h('b', {}, fmtShort(clipDur(c))))));
     box.append(actions());
+  }
+
+  function filterSection(c, m) {
+    const wrap = h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, icon('palette'), 'Filtro de cor'));
+    const grid = h('div', { class: 'filter-grid' });
+    const img = m.thumb ? fileUrl(m.thumb) : '';
+    for (const [k, f] of Object.entries(FILTERS)) {
+      const p = filterParams({ filter: k });
+      const sw = h('div', { class: 'fthumb', style: { backgroundImage: img ? `url("${img}")` : '', filter: cssFilter(p) } });
+      const tint = h('i', { style: { background: Math.abs(p.w) > 0.01 ? (p.w > 0 ? `rgba(255,140,40,${p.w * 0.4})` : `rgba(40,120,255,${-p.w * 0.4})`) : 'transparent', boxShadow: p.v ? `inset 0 0 ${14 * p.v}px ${6 * p.v}px rgba(0,0,0,.7)` : 'none' } });
+      const b = h('button', { class: 'fbtn' + ((c.filter || 'nenhum') === k ? ' on' : '') }, h('div', { class: 'fwrap' }, sw, tint), h('small', {}, f.label));
+      b.addEventListener('click', () => { c.filter = k; commit(); Preview.refresh(); });
+      grid.append(b);
+    }
+    wrap.append(grid);
+    c.adj = c.adj || { b: 0, c: 0, s: 0, w: 0, v: 0 };
+    const sgn = (v) => (Math.abs(v) < 0.005 ? '0' : (v > 0 ? '+' : '−') + Math.round(Math.abs(v) * 100));
+    const adj = h('details', { class: 'adj' }, h('summary', {}, icon('sliders'), 'Ajustes finos'));
+    adj.open = !!(c.adj.b || c.adj.c || c.adj.s || c.adj.w || c.adj.v);
+    adj.append(
+      slider({ label: 'Brilho', min: -0.3, max: 0.3, step: 0.01, value: c.adj.b, fmt: sgn, onInput: (v) => { c.adj.b = v; } }),
+      slider({ label: 'Contraste', min: -0.5, max: 0.6, step: 0.01, value: c.adj.c, fmt: sgn, onInput: (v) => { c.adj.c = v; } }),
+      slider({ label: 'Saturação', min: -1, max: 1, step: 0.01, value: c.adj.s, fmt: sgn, onInput: (v) => { c.adj.s = v; } }),
+      slider({ label: 'Temperatura', min: -1, max: 1, step: 0.01, value: c.adj.w, fmt: (v) => (Math.abs(v) < 0.005 ? 'neutra' : v > 0 ? 'quente ' + Math.round(v * 100) : 'fria ' + Math.round(-v * 100)), onInput: (v) => { c.adj.w = v; } }),
+      slider({ label: 'Vinheta', min: 0, max: 1, step: 0.01, value: c.adj.v, fmt: (v) => Math.round(v * 100) + '%', onInput: (v) => { c.adj.v = v; } }),
+      h('button', { class: 'link-btn', onclick: () => { c.adj = { b: 0, c: 0, s: 0, w: 0, v: 0 }; commit(); Preview.refresh(); render(); } }, icon('refresh'), 'Zerar ajustes'),
+    );
+    wrap.append(adj);
+    const all = h('button', { class: 'btn-ghost', onclick: () => { for (const x of S.project.video) { x.filter = c.filter; x.adj = { ...c.adj }; } commit(); Preview.refresh(); toast('Filtro aplicado em todos os clipes', 'ok'); } }, icon('copy'), 'Usar em todos os clipes');
+    wrap.append(all);
+    return wrap;
   }
 
   function renderAudio(a) {
@@ -368,8 +397,7 @@ const Props = (() => {
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Escreva o texto'), ta));
     const grid = h('div', { class: 'style-grid' });
     for (const [k, s] of Object.entries(TEXT_STYLES)) {
-      const sample = k === 'nome' ? h('div', { class: 'tp-nome' }, h('i'), h('span', {}, 'NOME')) : h('div', { class: s.css }, k === 'legenda' ? 'Legenda' : s.label.split(' ')[0].toUpperCase());
-      const b = h('button', { class: k === t.style ? 'on' : '', title: s.label }, sample);
+      const b = h('button', { class: k === t.style ? 'on' : '', title: s.label }, styleThumb(k, k === 'nome' ? 'NOME' : s.sample.split(' ').slice(0, 2).join(' '), 78, 34));
       b.addEventListener('click', () => { t.style = k; t.color = ''; commit(); Preview.refresh(); });
       grid.append(b);
     }
@@ -382,12 +410,30 @@ const Props = (() => {
       sw.append(b);
     }
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Cor do ' + st.colorIs), sw));
+    // efeito de entrada / karaokê
+    const fx = h('div', { class: 'chips' });
+    for (const [k, lbl] of Object.entries(TEXT_ANIMS)) {
+      const b = h('button', { class: 'chip' + ((t.anim || 'nenhum') === k ? ' on' : '') }, lbl);
+      b.addEventListener('click', () => { t.anim = k; commit(); Preview.refresh(); if (k !== 'nenhum') Preview.playRange?.(t.start, Math.min(t.dur, 2.5)); });
+      fx.append(b);
+    }
+    box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, icon('effects'), 'Efeito'), fx));
+    if (t.anim === 'karaoke' || st.wordBox) {
+      const hs = h('div', { class: 'swatches' });
+      const curHl = t.hl || st.hl || '#facc15';
+      for (const c of SWATCHES.slice(0, -1)) {
+        const b = h('button', { class: c.toLowerCase() === curHl.toLowerCase() ? 'on' : '', style: { background: c }, title: c });
+        b.addEventListener('click', () => { t.hl = c; commit(); Preview.refresh(); });
+        hs.append(b);
+      }
+      box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Cor da palavra falada'), hs));
+    }
     box.append(slider({ label: 'Tamanho', min: 30, max: 220, step: 1, value: t.size, fmt: (v) => Math.round(v), onInput: (v) => { t.size = v; } }));
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Posição'),
       seg([[0.15, 'Topo'], [0.5, 'Meio'], [0.75, 'Embaixo']], [0.15, 0.5, 0.75].find((v) => Math.abs(v - t.y) < 0.01), (v) => { t.y = v; commit(); Preview.refresh(); }, 'three')));
     box.append(slider({ label: 'Ajuste fino da altura', min: 0.03, max: 0.97, step: 0.005, value: t.y, fmt: (v) => Math.round(v * 100) + '%', onInput: (v) => { t.y = v; } }));
     box.append(slider({ label: 'Posição horizontal', min: 0.1, max: 0.9, step: 0.005, value: t.x ?? 0.5, fmt: (v) => (Math.abs(v - 0.5) < 0.006 ? 'centro' : Math.round(v * 100) + '%'), onInput: (v) => { t.x = v; } }));
-    if (t.auto) box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => Captions.applyToAll(t) }, icon('cc'), 'Aplicar este visual em todas as legendas')));
+    if (t.auto) box.append(h('div', { class: 'p-sec' }, h('button', { class: 'btn-ghost', onclick: () => Captions.applyToAll(t) }, icon('cc'), 'Aplicar visual e efeito em todas as legendas')));
     const inp = h('input', { class: 'input num', type: 'number', min: 0.3, max: 600, step: 0.5, value: t.dur.toFixed(1) });
     inp.addEventListener('change', () => { t.dur = clamp(+inp.value || 3, 0.3, 600); commit(); });
     box.append(h('div', { class: 'p-sec' }, h('div', { class: 'p-label' }, 'Duração (segundos)'), inp));

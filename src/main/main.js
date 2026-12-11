@@ -224,10 +224,24 @@ function makeProxy(info) {
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 const fx = (n) => Number(n).toFixed(3);
 
+// filtro de cor do clipe (mesmos números da prévia)
+function gradeFilter(g) {
+  if (!g) return '';
+  const f = [];
+  if (Math.abs(g.b) > 0.004 || Math.abs(g.c - 1) > 0.004 || Math.abs(g.s - 1) > 0.004)
+    f.push(`eq=brightness=${fx(g.b * 0.6)}:contrast=${fx(g.c)}:saturation=${fx(g.s)}`);
+  if (Math.abs(g.w) > 0.004) {
+    const w = g.w * 0.22;
+    f.push(`colorbalance=rs=${fx(w)}:gs=${fx(w * 0.25)}:bs=${fx(-w)}:rm=${fx(w * 0.8)}:bm=${fx(-w * 0.8)}`);
+  }
+  if (g.v > 0.004) f.push(`vignette=angle=${fx(0.3 + g.v * 0.75)}`);
+  return f.length ? f.join(',') + ',' : '';
+}
+
 function videoFilter(c, W, H) {
   const sw = c.sw || W, sh = c.sh || H, z = c.zoom || 1;
   const px = c.posX || 0, py = c.posY || 0;
-  const tail = `setsar=1,fps=30,format=yuv420p[v]`;
+  const tail = `${gradeFilter(c.grade)}setsar=1,fps=30,format=yuv420p[v]`;
   if (c.fit === 'cover') {
     const s = Math.max(W / sw, H / sh) * z;
     const nw = Math.max(W, even(sw * s)), nh = Math.max(H, even(sh * s));
@@ -306,10 +320,24 @@ async function doExport(job) {
     }
     const tIn = [];
     texts.forEach((t, k) => {
-      const f = path.join(tmp, `texto_${k}.png`);
-      fs.writeFileSync(f, Buffer.from(t.png.split(',')[1], 'base64'));
-      args.push('-i', f);
-      tIn.push({ ...t, idx: idx++ });
+      if (t.frames) {
+        // texto com efeito: sequência de quadros (quadros iguais viram cópias do mesmo arquivo)
+        const dir = path.join(tmp, `texto_${k}`);
+        fs.mkdirSync(dir);
+        let n = 0;
+        for (const fr of t.frames) {
+          const first = path.join(dir, `q${String(n).padStart(5, '0')}.png`);
+          fs.writeFileSync(first, Buffer.from(fr.png.split(',')[1], 'base64'));
+          n++;
+          for (let r = 1; r < fr.n; r++) { fs.copyFileSync(first, path.join(dir, `q${String(n).padStart(5, '0')}.png`)); n++; }
+        }
+        args.push('-framerate', '30', '-start_number', '0', '-i', path.join(dir, 'q%05d.png'));
+      } else {
+        const f = path.join(tmp, `texto_${k}.png`);
+        fs.writeFileSync(f, Buffer.from(t.png.split(',')[1], 'base64'));
+        args.push('-i', f);
+      }
+      tIn.push({ start: t.start, end: t.end, x: t.x, y: t.y, seq: !!t.frames, idx: idx++ });
     });
     const fc = [];
     let vLabel = '0:v';
@@ -321,7 +349,9 @@ async function doExport(job) {
     });
     tIn.forEach((t, k) => {
       const out = `vt${k}`;
-      fc.push(`[${vLabel}][${t.idx}:v]overlay=${Math.round(t.x || 0)}:${Math.round(t.y || 0)}:enable='between(t,${fx(t.start)},${fx(t.end)})'[${out}]`);
+      let src = `${t.idx}:v`;
+      if (t.seq) { fc.push(`[${t.idx}:v]format=rgba,setpts=PTS-STARTPTS+${fx(t.start)}/TB[ts${k}]`); src = `ts${k}`; }
+      fc.push(`[${vLabel}][${src}]overlay=${Math.round(t.x || 0)}:${Math.round(t.y || 0)}${t.seq ? ':eof_action=pass' : ''}:enable='between(t,${fx(t.start)},${fx(t.end)})'[${out}]`);
       vLabel = out;
     });
     // som das camadas entra junto com os áudios
@@ -527,6 +557,14 @@ handle('yt-connect', () => zernio.connect());
 handle('yt-select', (id) => zernio.select(String(id || '')));
 handle('yt-upload', (file, meta) => zernio.upload(file, meta, (pct, stage) => send('yt-progress', { pct, stage })));
 handle('yt-dashboard', (opts) => zernio.dashboard(opts || {}));
+handle('yt-scheduled', () => zernio.scheduled());
+handle('yt-reschedule', (id, when, tz) => zernio.reschedule(id, when, tz));
+handle('yt-cancel', (id) => zernio.cancelPost(id));
+handle('yt-comments', (o) => zernio.comments(o || {}));
+handle('yt-reply', (id, text) => zernio.reply(id, text));
+handle('yt-moderate', (id, st) => zernio.moderate(id, st));
+handle('yt-comment-delete', (id) => zernio.removeComment(id));
+handle('ai-resposta', (o) => ai.sugerirResposta(o || {}));
 handle('open-external', (url) => {
   if (!/^https:\/\/(console\.anthropic\.com|platform\.claude\.com|console\.cloud\.google\.com|developers\.google\.com|(www\.)?youtube\.com|studio\.youtube\.com|zernio\.com|docs\.zernio\.com|app\.zernio\.com)\//.test(url)) throw new Error('Link bloqueado');
   return shell.openExternal(url);

@@ -38,6 +38,7 @@ const Exporter = (() => {
     $('#ytPrivacy').value = p.privacidade || 'public';
     ytFields.hidden = !ytPost.checked;
     if (ytPost.checked) checkYt();
+    renderWhen();
   }
   async function checkYt() {
     const box = $('#ytChan');
@@ -74,6 +75,17 @@ const Exporter = (() => {
   });
   ['#ytTitle', '#ytDesc', '#ytTags', '#ytPrivacy'].forEach((s) => $(s).addEventListener('change', saveMeta));
 
+  /* quando postar: agora ou agendado */
+  const ytWhen = { mode: 'now', date: null };
+  function renderWhen() {
+    $$('#ytWhenMode button').forEach((b) => b.classList.toggle('on', b.dataset.m === ytWhen.mode));
+    const box = $('#ytSched');
+    box.hidden = ytWhen.mode !== 'schedule';
+    box.innerHTML = '';
+    if (ytWhen.mode === 'schedule') box.append(SchedPicker.build(ytWhen.date, (d) => { ytWhen.date = d; }));
+  }
+  $$('#ytWhenMode button').forEach((b) => b.addEventListener('click', () => { ytWhen.mode = b.dataset.m; renderWhen(); }));
+
   async function postYt(file) {
     const res = $('#ytResult'), bar = $('#ytBar'), stt = $('#ytStatus');
     res.hidden = false; bar.style.width = '0%';
@@ -82,12 +94,15 @@ const Exporter = (() => {
     if (!meta.titulo) meta.titulo = S.project.name;
     stt.textContent = 'Enviando para o YouTube…';
     running = true;
-    const r = await window.api.ytUpload(file, { ...meta, accountId: ytChannel?.id });
+    const when = ytWhen.mode === 'schedule' && ytWhen.date ? { scheduledFor: ytWhen.date.toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {};
+    if (when.scheduledFor && ytWhen.date.getTime() < Date.now() + 2 * 60000) { stt.textContent = '❌ O horário escolhido passou enquanto exportava. O vídeo ficou salvo no computador: agende de novo com outro horário.'; return; }
+    const r = await window.api.ytUpload(file, { ...meta, ...when, accountId: ytChannel?.id });
     running = false;
     if (!r.ok) { stt.textContent = '❌ ' + r.error; return; }
     bar.style.width = '100%';
     stt.innerHTML = '';
-    if (r.data.url) stt.append('✅ Postado! ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); window.api.openExternal(r.data.url); } }, r.data.url));
+    if (r.data.scheduled) stt.append('✅ Agendado para ' + new Date(r.data.scheduled).toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '. Veja ou mude o horário em Painel → Agendados.');
+    else if (r.data.url) stt.append('✅ Postado! ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); window.api.openExternal(r.data.url); } }, r.data.url));
     else stt.append('✅ Enviado! O YouTube ainda está processando; o link aparece no seu canal em alguns minutos.');
   }
   window.api.onYtProgress(({ pct, stage }) => {
@@ -101,6 +116,8 @@ const Exporter = (() => {
     if (!pick.ok || !pick.data) return;
     if (ytPost.checked && !ytChannel) { toast('Conecte um canal do YouTube em Configurações ou desmarque a postagem', 'err'); return; }
     saveMeta();
+    if (ytPost.checked && ytWhen.mode === 'schedule' && (!ytWhen.date || ytWhen.date.getTime() < Date.now() + 5 * 60000)) { toast('Escolha um dia e horário no futuro para agendar', 'err'); return; }
+    await Promise.all(FONTS_TO_LOAD.map((f) => document.fonts.load(f).catch(() => null)));
     const job = buildJob(pick.data, quality);
     view('progress');
     setPct(0, 'Preparando…');
@@ -129,7 +146,7 @@ const Exporter = (() => {
         const m = media(c.mediaId);
         return {
           kind: m.kind, src: m.path, in: c.in, dur: clipDur(c), hasAudio: m.hasAudio,
-          sw: m.width, sh: m.height, fit: c.fit, zoom: c.zoom, posX: c.posX, posY: c.posY, volume: c.volume,
+          sw: m.width, sh: m.height, fit: c.fit, zoom: c.zoom, posX: c.posX, posY: c.posY, volume: c.volume, grade: filterParams(c),
         };
       }),
       audios: S.project.audio.filter((a) => a.start < total - 0.01).map((a) => {
@@ -143,7 +160,7 @@ const Exporter = (() => {
         return { kind: m.kind, src: m.path, in: o.in, dur: Math.min(o.dur, total - o.start), start: o.start, hasAudio: m.hasAudio, volume: o.volume, w: r.w, h: r.h, x: r.x, y: r.y };
       }),
       texts: [...S.project.texts].sort((a, b) => a.lane - b.lane).filter((t) => t.start < total - 0.01 && String(t.text).trim())
-        .map((t) => ({ start: t.start, end: Math.min(t.start + t.dur, total), ...textToPng(t, W, H) })).filter((t) => t.png),
+        .map((t) => ({ start: t.start, end: Math.min(t.start + t.dur, total), ...textExport(t, W, H) })).filter((t) => t.png || t.frames),
     };
   }
   function setPct(p, stage) {

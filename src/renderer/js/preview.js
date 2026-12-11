@@ -179,7 +179,7 @@ const Preview = (() => {
       boxes.push({ type: 'overlay', id: o.id, ...r });
     }
     for (const tx of [...S.project.texts].sort((a, b) => a.lane - b.lane)) {
-      if (t >= tx.start && t < tx.start + tx.dur) { const b = drawText(ctx, tx, W, H); if (b) boxes.push({ type: 'text', id: tx.id, ...b }); }
+      if (t >= tx.start && t < tx.start + tx.dur) { const b = drawText(ctx, tx, W, H, t - tx.start); if (b) boxes.push({ type: 'text', id: tx.id, ...b }); }
     }
     // contorno do item selecionado (só na prévia, não sai no vídeo)
     if (!playing && S.sel) {
@@ -269,6 +269,12 @@ const Preview = (() => {
     toggle: () => (playing ? pause() : play()),
     isPlaying: () => playing,
     refresh: () => { dirty = true; },
+    // mostra um trecho e para (prévia do efeito do texto)
+    playRange(start, dur) {
+      seek(start); play();
+      clearTimeout(this.__pr);
+      this.__pr = setTimeout(() => { if (playing) pause(); }, dur * 1000);
+    },
     release(mediaId) { for (const v of vids) if (v.__src && media(mediaId) && v.__src === fileUrl(mediaSrc(media(mediaId)))) { v.removeAttribute('src'); v.load(); v.__src = null; v.__clip = null; } },
   };
 })();

@@ -91,6 +91,8 @@ function sanitizeProject(p) {
   base.video = (Array.isArray(p.video) ? p.video : []).filter((c) => base.media[c.mediaId]).map((c) => ({
     id: c.id || uid(), mediaId: c.mediaId, in: num(c.in, 0), out: num(c.out, 3), fit: c.fit === 'cover' ? 'cover' : 'blur',
     zoom: num(c.zoom, 1), posX: num(c.posX, 0), posY: num(c.posY, 0), volume: num(c.volume, 1),
+    filter: FILTERS[c.filter] ? c.filter : 'nenhum',
+    adj: { b: clamp(num(c.adj?.b, 0), -0.5, 0.5), c: clamp(num(c.adj?.c, 0), -0.7, 1), s: clamp(num(c.adj?.s, 0), -1, 1.5), w: clamp(num(c.adj?.w, 0), -1, 1), v: clamp(num(c.adj?.v, 0), 0, 1) },
   })).filter((c) => c.out - c.in > 0.05);
   const tr = p.tracks || {};
   base.tracks = { text: clamp(Math.round(num(tr.text, 2)), 1, 12), overlay: clamp(Math.round(num(tr.overlay, 1)), 1, 8), audio: clamp(Math.round(num(tr.audio, 2)), 1, 8) };
@@ -103,6 +105,8 @@ function sanitizeProject(p) {
     id: t.id || uid(), lane: lane(t.lane), start: Math.max(0, num(t.start, 0)), dur: Math.max(0.1, num(t.dur, 3)),
     text: String(t.text ?? 'TEXTO'), style: TEXT_STYLES[t.style] ? t.style : 'titulo', size: num(t.size, 96), color: t.color || '',
     x: num(t.x, 0.5), y: num(t.y, 0.2), auto: !!t.auto,
+    anim: TEXT_ANIMS[t.anim] ? t.anim : 'nenhum', hl: typeof t.hl === 'string' ? t.hl : '',
+    words: Array.isArray(t.words) ? t.words.filter((w) => w && Number.isFinite(+w.t0)).map((w) => ({ t0: +w.t0, t1: num(w.t1, +w.t0) })) : undefined,
   }));
   base.overlays = (Array.isArray(p.overlays) ? p.overlays : []).filter((c) => base.media[c.mediaId]).map((c) => ({
     id: c.id || uid(), mediaId: c.mediaId, lane: lane(c.lane), start: Math.max(0, num(c.start, 0)), in: Math.max(0, num(c.in, 0)),

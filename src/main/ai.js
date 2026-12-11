@@ -109,4 +109,15 @@ ${(narrado || '(sem narração)').slice(0, 12000)}
   return r;
 }
 
-module.exports = { testKey, gerarRoteiro, corrigirLegendas, gerarPostagem };
+/* ---------- resposta para comentário ---------- */
+async function sugerirResposta({ comentario, autor, video }) {
+  const schema = z.object({ respostas: z.array(z.string()) });
+  const system = `Você é o dono de um canal de futebol no YouTube e responde comentários dos seus inscritos em português do Brasil.
+Escreva 3 opções de resposta diferentes: curtas (até 2 frases), simpáticas, com cara de pessoa real, que puxem conversa (uma pergunta de volta funciona bem).
+Se o comentário for crítica, responda com educação e sem brigar. Pode usar no máximo 1 emoji por resposta. Não invente fatos.`;
+  const user = `Vídeo: ${video || '-'}\nComentário de ${autor || 'um inscrito'}:\n<comentario>\n${String(comentario || '').slice(0, 3000)}\n</comentario>`;
+  const r = await parse({ system, user, schema, effort: 'low', maxTokens: 4000 });
+  return r.respostas.slice(0, 3);
+}
+
+module.exports = { testKey, gerarRoteiro, corrigirLegendas, gerarPostagem, sugerirResposta };

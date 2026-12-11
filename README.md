@@ -10,13 +10,17 @@ Feito para PC fraco: a prévia é leve, os arquivos pesados são otimizados sozi
 - **Linha do tempo**: arrastar e soltar, mudar a ordem, aparar as pontas, dividir (S), apagar (Delete)
 - **Enquadramento 9:16**: "Fundo desfocado" (vídeo deitado com fundo borrado) ou "Preencher tela", com zoom e posição
 - **TikTok automático**: copiou o link no navegador, voltou para o editor, ele baixa sozinho (dá para colar vários links)
-- **Textos prontos** para futebol: Título, Destaque, Nome do jogador, Placa verde, Legenda e Legenda falada
+- **13 estilos de texto** (Impacto, Caixa na palavra, Neon, Quadrinho, Título, Bebas, Contorno, Sombra longa e outros) com fontes próprias embutidas
+- **Efeitos de legenda**: Pop, Surgir, Subir, Zoom, Quicar, Palavra por palavra, Karaokê (a palavra falada acende) e Digitando, iguais na prévia e no vídeo exportado
+- **Filtros de cor** (Vívido, Estádio, Cinema, Quente, Frio, Drama, Retrô, P&B) e ajustes finos de brilho, contraste, saturação, temperatura e vinheta
 - **Camadas como no CapCut**: várias trilhas de texto, de vídeo/foto por cima e de áudio (botão +). Arraste a camada ou o texto direto na tela do celular; a roda do mouse muda o tamanho
 - **Linha do tempo redimensionável**: arraste a barrinha acima dela para aumentar ou diminuir
-- **Legenda automática**: ouve a narração no seu PC (sem internet) e cria uma legenda por frase, cada uma solta para mover e ajustar
+- **Legenda automática**: ouve a narração no seu PC (sem internet) e cria uma legenda por frase, já com o visual e o efeito que você escolher
 - **Roteiro com IA** (Anthropic): gera gancho, partes, textos de tela e hashtags no estilo dos exemplos que você colar em Configurações
 - **Postar no YouTube** pela [Zernio](https://zernio.com): ao terminar de exportar, envia o vídeo com título, descrição e tags escritos pela IA a partir do que foi narrado
-- **Painel do canal**: inscritos, crescimento, visualizações, vídeo que mais viralizou e ranking dos vídeos (7, 28, 90 dias ou 1 ano)
+- **Agendar postagem**: escolha o dia no calendário e o horário (ou um atalho como "Amanhã 18h"); depois dá para mudar o horário ou cancelar no Painel
+- **Painel do canal**: inscritos, visualizações, tempo assistido e engajamento comparados com o período anterior, gráfico por dia, meta de inscritos, calendário de postagens, melhor dia para postar, vídeo que mais viralizou, ranking e divisão das views. Filtros: Hoje, Ontem, 7, 15, 30 e 90 dias, Tempo todo e Personalizado
+- **Comentários**: leia os comentários de cada vídeo, responda (com sugestões da IA), oculte ou apague. Curtir comentário não é possível: o YouTube não libera isso para aplicativos de fora
 - **Chaves seguras**: as chaves da Anthropic e da Zernio ficam criptografadas no seu usuário do Windows e nunca voltam para a tela, o projeto ou o GitHub
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y) e **salvamento automático** (abriu de novo, está tudo lá)
 - **Exportar** em HD 1080×1920 ou Leve 720×1280

@@ -180,3 +180,4 @@
     if (info.ok) document.querySelector('.brand').title = 'Versão ' + info.data.version;
   })();
 })();
+document.fonts && Promise.all(FONTS_TO_LOAD.map((f) => document.fonts.load(f).catch(() => null))).then(() => Preview.refresh());

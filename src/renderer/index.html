@@ -53,6 +53,10 @@
         <div class="tt-card">
           <div class="tt-title"><span data-icon="cc"></span>Legenda automática</div>
           <p class="page-hint">Ouve a narração e cria uma legenda por frase, cada uma solta na linha do tempo para você mover e ajustar.</p>
+          <div class="row cap-look">
+            <label class="field"><span>Visual</span><select class="input" id="capStyle"></select></label>
+            <label class="field"><span>Efeito</span><select class="input" id="capAnim"></select></label>
+          </div>
           <label class="check"><input type="checkbox" id="capAi" checked /> Corrigir a escrita com IA (usa o roteiro)</label>
           <button class="btn-primary wide" id="btnCaptions"><span data-icon="cc"></span>Legendar automaticamente</button>
           <div class="tt-progress" id="capProgress" hidden>
@@ -181,6 +185,10 @@
               <select class="input" id="ytPrivacy"><option value="public">Público</option><option value="unlisted">Não listado</option><option value="private">Privado</option></select>
               <button class="btn-ghost" id="ytAi"><span data-icon="spark"></span>Gerar com IA</button>
             </div>
+            <div class="field"><span>Quando postar</span>
+              <div class="seg" id="ytWhenMode"><button data-m="now" class="on"><span data-icon="send"></span>Assim que exportar</button><button data-m="schedule"><span data-icon="calendar"></span>Agendar</button></div>
+            </div>
+            <div class="sched" id="ytSched" hidden></div>
           </div>
         </div>
         <div class="m-actions">
@@ -221,15 +229,27 @@
   </div>
 
   <div class="dash" id="dash" hidden>
-    <div class="dash-top">
+    <aside class="dash-nav">
+      <div class="dash-brand"><span data-icon="ball"></span><b>Painel</b></div>
+      <nav id="dashNav">
+        <button data-sec="overview" class="on"><span data-icon="grid"></span>Visão geral</button>
+        <button data-sec="videos"><span data-icon="video"></span>Vídeos</button>
+        <button data-sec="comments"><span data-icon="comment"></span>Comentários</button>
+        <button data-sec="schedule"><span data-icon="calendar"></span>Agendados</button>
+      </nav>
       <div class="dash-chan" id="dashChan"></div>
-      <div class="seg four" id="dashRange">
-        <button data-d="7">7 dias</button><button data-d="28" class="on">28 dias</button><button data-d="90">90 dias</button><button data-d="365">1 ano</button>
-      </div>
-      <button class="btn-ghost" id="dashReload" title="Atualizar"><span data-icon="redo"></span></button>
-      <button class="btn-ghost" id="dashClose"><span data-icon="x"></span>Fechar</button>
-    </div>
-    <div class="dash-body" id="dashBody"></div>
+      <button class="dash-back" id="dashClose"><span data-icon="left"></span>Voltar ao editor</button>
+    </aside>
+    <main class="dash-main">
+      <header class="dash-head">
+        <div class="dash-title"><h1 id="dashTitle">Visão geral</h1><p id="dashSub"></p></div>
+        <div class="dash-tools">
+          <div class="range-bar" id="dashRange"></div>
+          <button class="icon-btn" id="dashReload" title="Atualizar"><span data-icon="refresh"></span></button>
+        </div>
+      </header>
+      <div class="dash-body" id="dashBody"></div>
+    </main>
   </div>
 
   <div class="drop-overlay" id="dropOverlay" hidden><div><span data-icon="upload"></span>Solte para importar</div></div>

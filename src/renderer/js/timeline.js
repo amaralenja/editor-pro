@@ -434,8 +434,8 @@ const Actions = {
     const st = TEXT_STYLES[style];
     const t = {
       id: uid(), lane, start: t0, dur: 3, text: st.sample, style, x: 0.5,
-      size: style === 'titulo' ? 120 : style === 'legenda' ? 62 : style === 'falada' ? 74 : 78, color: '',
-      y: style === 'legenda' || style === 'falada' ? 0.7 : style === 'nome' ? 0.62 : 0.18,
+      size: { titulo: 120, bebas: 140, contorno: 130, legenda: 62, falada: 74, impacto: 72, caixa: 70, neon: 96, quadrinho: 110, sombra: 100 }[style] || 78, color: '',
+      y: st.caption ? 0.7 : style === 'nome' ? 0.62 : 0.18, anim: st.caption ? 'pop' : 'nenhum', hl: '',
     };
     S.project.texts.push(t);
     S.sel = { type: 'text', id: t.id };
@@ -478,8 +478,8 @@ const Actions = {
       S.project.overlays.push(b);
     } else {
       const rel = t - it.start;
-      const b = { ...it, id: uid(), start: t, dur: it.dur - rel };
-      it.dur = rel;
+      const b = { ...it, id: uid(), start: t, dur: it.dur - rel, words: undefined };
+      it.dur = rel; it.words = undefined;
       S.project.texts.push(b);
     }
     commit();

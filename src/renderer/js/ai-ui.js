@@ -14,6 +14,16 @@ function narratedText() {
 }
 
 const Captions = (() => {
+  // visual e efeito escolhidos antes de gerar
+  const capStyle = $('#capStyle'), capAnim = $('#capAnim');
+  for (const [k, st] of Object.entries(TEXT_STYLES)) if (st.caption) capStyle.append(h('option', { value: k }, st.label));
+  for (const [k, l] of Object.entries(TEXT_ANIMS)) capAnim.append(h('option', { value: k }, l));
+  capStyle.value = 'impacto'; capAnim.value = 'karaoke';
+  on('loaded', () => {
+    const t = S.project.texts.find((x) => x.auto);
+    if (t && TEXT_STYLES[t.style]?.caption) capStyle.value = t.style;
+    if (t && TEXT_ANIMS[t.anim]) capAnim.value = t.anim;
+  });
   const btn = $('#btnCaptions'), prog = $('#capProgress'), bar = $('#capBar'), status = $('#capStatus');
   let busy = false;
   window.api.onCaptionProgress(({ stage, pct }) => {
@@ -45,8 +55,8 @@ const Captions = (() => {
         const len = (cur.text + ' ' + word).length;
         if (gap > 0.6 || cur.n >= 3 || len > 22 || w.t1 - cur.t0 > 2.5) flush();
       }
-      if (!cur) cur = { text: word, t0: w.t0, t1: w.t1, n: 1 };
-      else { cur.text += ' ' + word; cur.t1 = w.t1; cur.n++; }
+      if (!cur) cur = { text: word, t0: w.t0, t1: w.t1, n: 1, words: [{ t0: w.t0, t1: w.t1 }] };
+      else { cur.text += ' ' + word; cur.t1 = w.t1; cur.n++; cur.words.push({ t0: w.t0, t1: w.t1 }); }
       if (/[.!?;:,]$/.test(word)) flush();
     }
     flush();
@@ -83,7 +93,10 @@ const Captions = (() => {
         }
       }
       // estilo: usa o visual da legenda antiga, se a pessoa já tinha ajustado
-      const look = old[0] ? { style: old[0].style, size: old[0].size, color: old[0].color, x: old[0].x, y: old[0].y } : { style: 'falada', size: 74, color: '', x: 0.5, y: 0.7 };
+      const pickStyle = $('#capStyle')?.value, pickAnim = $('#capAnim')?.value;
+      const look = old[0] && (!pickStyle || (old[0].style === pickStyle && (old[0].anim || 'nenhum') === pickAnim))
+        ? { style: old[0].style, size: old[0].size, color: old[0].color, x: old[0].x, y: old[0].y, anim: old[0].anim, hl: old[0].hl }
+        : { style: pickStyle || 'falada', size: (TEXT_STYLES[pickStyle] || {}).upper ? 70 : 74, color: '', x: old[0]?.x ?? 0.5, y: old[0]?.y ?? 0.7, anim: pickAnim || 'pop', hl: '' };
       S.project.texts = S.project.texts.filter((t) => !t.auto);
       // trilha própria para as legendas: a primeira trilha de texto que estiver vazia
       let lane = old[0]?.lane;
@@ -92,7 +105,7 @@ const Captions = (() => {
         while (S.project.texts.some((t) => t.lane === lane)) lane++;
         S.project.tracks.text = Math.max(S.project.tracks.text, lane + 1);
       }
-      for (const g of groups) S.project.texts.push({ id: uid(), lane, start: g.t0, dur: Math.max(0.15, g.t1 - g.t0), text: g.text, auto: true, ...look });
+      for (const g of groups) S.project.texts.push({ id: uid(), lane, start: g.t0, dur: Math.max(0.15, g.t1 - g.t0), text: g.text, auto: true, words: (g.words || []).map((w) => ({ t0: Math.max(0, w.t0 - g.t0), t1: Math.max(0, w.t1 - g.t0) })), ...look });
       commit(); Preview.refresh();
       toast(`${groups.length} legendas criadas. Clique em uma para mover ou editar.`, 'ok');
     } catch (e) {
@@ -104,7 +117,7 @@ const Captions = (() => {
   btn.addEventListener('click', run);
 
   function applyToAll(t) {
-    for (const x of S.project.texts) if (x.auto) Object.assign(x, { style: t.style, size: t.size, color: t.color, x: t.x, y: t.y });
+    for (const x of S.project.texts) if (x.auto) Object.assign(x, { style: t.style, size: t.size, color: t.color, x: t.x, y: t.y, anim: t.anim, hl: t.hl });
     commit(); Preview.refresh(); toast('Visual aplicado em todas as legendas', 'ok');
   }
   return { run, applyToAll, group };
