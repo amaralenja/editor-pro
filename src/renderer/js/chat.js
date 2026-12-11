@@ -1,5 +1,77 @@
 /* Chat de edição: a pessoa digita ou fala o que quer mudar e a IA mexe no vídeo pelas ferramentas abaixo.
    A chave fica no processo principal; aqui só rodam as ferramentas, direto no projeto aberto. */
+/* setinhas que "editam" enquanto a IA trabalha: andam pela linha do tempo e pela prévia e clicam na cena que está mudando */
+const Hands = (() => {
+  const layer = h('div', { class: 'hands' });
+  document.body.append(layer);
+  const mk = (color) => {
+    const el = h('div', { class: 'hand' });
+    el.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 2.5 20 11l-7 1.6-3.4 6.9z" fill="${color}" stroke="#0a0d12" stroke-width="1.6" stroke-linejoin="round"/></svg><i></i>`;
+    layer.append(el);
+    return { el, busyUntil: 0 };
+  };
+  const cur = [mk('#22c55e'), mk('#facc15')];
+  let timer = null, on = false;
+  const move = (c, x, y, ms = 700) => {
+    c.el.style.transition = `transform ${ms}ms cubic-bezier(.45,.05,.2,1)`;
+    c.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  };
+  const click = (c, delay = 0) => setTimeout(() => { c.el.classList.remove('click'); void c.el.offsetWidth; c.el.classList.add('click'); }, delay);
+  const visible = (r) => r && r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight;
+  const pointIn = (r, pad = 0.15) => [r.left + r.width * (pad + Math.random() * (1 - 2 * pad)), r.top + r.height * (pad + Math.random() * (1 - 2 * pad))];
+  function spots() {
+    const out = [];
+    for (const sel of ['#preview', '.tl-scroll', '#props']) { const r = document.querySelector(sel)?.getBoundingClientRect(); if (visible(r)) out.push(r); }
+    const clips = [...document.querySelectorAll('.clip')].map((e) => e.getBoundingClientRect()).filter(visible);
+    for (let i = 0; i < 3 && clips.length; i++) out.push(clips[(Math.random() * clips.length) | 0]);
+    return out;
+  }
+  function wander() {
+    const S0 = spots();
+    if (!S0.length) return;
+    for (const c of cur) {
+      if (Date.now() < c.busyUntil) continue;
+      const r = S0[(Math.random() * S0.length) | 0];
+      const [x, y] = pointIn(r);
+      move(c, x, y, 650 + Math.random() * 400);
+      if (Math.random() < 0.55) { // arrasta um pouquinho pra lá e pra cá
+        setTimeout(() => move(c, x + (Math.random() * 90 - 45), y + (Math.random() * 16 - 8), 380), 820);
+        click(c, 760);
+      }
+    }
+  }
+  function start() {
+    if (on) return;
+    on = true;
+    const r = document.querySelector('#chatInput')?.getBoundingClientRect();
+    for (const c of cur) { c.el.style.transition = 'none'; c.el.style.transform = `translate(${(r?.right || 200) - 40}px, ${(r?.top || 600) + 10}px)`; }
+    layer.classList.add('on');
+    setTimeout(wander, 60);
+    timer = setInterval(wander, 1300);
+  }
+  function stop() { on = false; clearInterval(timer); layer.classList.remove('on'); }
+  // aponta para o que está sendo mudado: cena (clipe da linha do tempo), legenda, áudio
+  function focus(sel) {
+    if (!on) return;
+    const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+    const r = el.getBoundingClientRect();
+    const a = cur[0], b = cur[1];
+    a.busyUntil = b.busyUntil = Date.now() + 2200;
+    move(a, r.left + Math.min(r.width / 2, 60), r.top + r.height / 2, 600);
+    click(a, 620);
+    setTimeout(() => move(a, r.left + Math.min(r.width / 2, 60) + 40, r.top + r.height / 2, 420), 900);
+    const p = document.querySelector('#preview')?.getBoundingClientRect();
+    if (visible(p)) { const [x, y] = pointIn(p, 0.25); move(b, x, y, 750); click(b, 800); }
+  }
+  function focusCena(n) {
+    const id = videoLayout()[(n | 0) - 1]?.clip.id;
+    if (id) focus(`.clip[data-type="video"][data-id="${id}"]`);
+  }
+  return { start, stop, focus, focusCena };
+})();
+
 const Chat = (() => {
   const box = $('#chatLog'), input = $('#chatInput'), btnSend = $('#chatSend'), btnMic = $('#chatMic');
   let msgs = [];      // conversa no formato da API (o histórico só cresce, nunca é editado)
@@ -224,6 +296,7 @@ const Chat = (() => {
     bubble('me', text);
     msgs.push({ role: 'user', content: [{ type: 'text', text: `${text}\n\n<estado_do_video>\n${JSON.stringify(resumo())}\n</estado_do_video>` }] });
     let w = work('Pensando…');
+    Hands.start();
     try {
       for (let turn = 0; turn < 14; turn++) {
         const r = await (window.__chatAi || window.api.aiChat)(msgs); // __chatAi: só nos testes
@@ -238,6 +311,11 @@ const Chat = (() => {
         for (const c of calls) {
           const ui = (t) => { w.lastChild.textContent = t; };
           ui(LABEL[c.name] || 'Editando…');
+          const inp = c.input || {};
+          if (inp.cena) Hands.focusCena(inp.cena);
+          else if (c.name === 'capa') Hands.focusCena(1);
+          else if (c.name === 'legenda' || c.name === 'texto_na_tela') Hands.focus('.clip[data-type="text"]');
+          else if (c.name === 'audio') Hands.focus('.clip[data-type="audio"]');
           try {
             const fn = TOOLS[c.name];
             if (!fn) throw new Error('Ferramenta desconhecida');
@@ -257,7 +335,7 @@ const Chat = (() => {
       const last = msgs[msgs.length - 1];
       if (last?.role === 'user' && last.content.some((b) => b.type === 'text')) msgs.pop();
       else if (last?.role === 'assistant') msgs = [];
-    } finally { busy = false; btnSend.disabled = false; input.focus(); }
+    } finally { busy = false; btnSend.disabled = false; Hands.stop(); input.focus(); }
   }
 
   btnSend.addEventListener('click', () => send(input.value));

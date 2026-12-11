@@ -727,3 +727,14 @@ details.adj[open] { padding-bottom: 10px; display: flex; flex-direction: column;
 .chat-btns .round.send { background: var(--text); color: #0a0d12; }
 .chat-btns .round.rec { background: #ef4444; color: #fff; animation: chatpulse 1.2s ease-in-out infinite; }
 @keyframes chatpulse { 50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.25); } }
+
+/* setinhas que editam enquanto o chat trabalha */
+.hands { position: fixed; inset: 0; pointer-events: none; z-index: 900; opacity: 0; transition: opacity .35s; }
+.hands.on { opacity: 1; }
+.hand { position: absolute; left: 0; top: 0; width: 26px; height: 26px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.6)); will-change: transform; }
+.hand svg { display: block; }
+.hand i { position: absolute; left: 2px; top: 1px; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid #fff; opacity: 0; }
+.hand.click svg { animation: handpress .25s ease; }
+.hand.click i { animation: handring .55s ease-out; }
+@keyframes handpress { 50% { transform: scale(.82); } }
+@keyframes handring { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(3.2); } }
