@@ -1,6 +1,6 @@
 /* estado do projeto, histórico (desfazer/refazer) e salvamento automático */
 function newProject() {
-  return { version: 2, name: 'Projeto sem nome', media: {}, video: [], audio: [], texts: [], overlays: [], tracks: { text: 2, overlay: 1, audio: 2 }, transcript: null, script: null, post: null };
+  return { version: 2, name: 'Projeto sem nome', media: {}, video: [], audio: [], texts: [], overlays: [], tracks: { text: 2, overlay: 1, audio: 2 }, transcript: null, script: null, post: null, cover: null };
 }
 
 const S = {
@@ -120,5 +120,6 @@ function sanitizeProject(p) {
   base.transcript = Array.isArray(p.transcript) ? p.transcript : null;
   base.script = p.script && typeof p.script === 'object' ? p.script : null;
   base.post = p.post && typeof p.post === 'object' ? p.post : null;
+  base.cover = p.cover && typeof p.cover === 'object' && base.media[p.cover.png] ? p.cover : null;
   return base;
 }

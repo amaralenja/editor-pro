@@ -33,6 +33,7 @@
     <aside class="panel left">
       <nav class="tabs" id="tabs">
         <button class="tab active" data-tab="media"><span data-icon="film"></span>Mídia</button>
+        <button class="tab" data-tab="chat"><span data-icon="chat"></span>Chat</button>
         <button class="tab" data-tab="text"><span data-icon="text"></span>Textos</button>
         <button class="tab" data-tab="script"><span data-icon="script"></span>Roteiro</button>
         <button class="tab" data-tab="tiktok"><span data-icon="tiktok"></span>TikTok</button>
@@ -49,6 +50,16 @@
         </div>
       </section>
 
+      <section class="tab-page chat-page" data-page="chat">
+        <div class="chat-log" id="chatLog"></div>
+        <div class="chat-bar">
+          <textarea class="input" id="chatInput" rows="2" placeholder="Fale ou digite o que mudar no vídeo…" spellcheck="true"></textarea>
+          <div class="chat-btns">
+            <button class="round" id="chatMic" title="Falar o pedido"><span data-icon="mic"></span></button>
+            <button class="round send" id="chatSend" title="Enviar (Enter)"><span data-icon="send"></span></button>
+          </div>
+        </div>
+      </section>
       <section class="tab-page" data-page="text">
         <div class="tt-card">
           <div class="tt-title"><span data-icon="cc"></span>Legenda automática</div>
@@ -267,7 +278,9 @@
   <script src="js/export.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/ai-ui.js"></script>
+  <script src="js/pinterest.js"></script>
   <script src="js/montador.js"></script>
+  <script src="js/chat.js"></script>
   <script src="js/dashboard.js"></script>
   <script src="js/app.js"></script>
 </body>

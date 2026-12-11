@@ -64,7 +64,7 @@ module.exports = function makeCaptions({ ff, run, BIN_DIR, send, log }) {
     const model = await ensureModel(kind);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'editorpro-leg-'));
     try {
-      send('caption-progress', { stage: 'Separando o áudio…', pct: 0 });
+      job.quiet || send('caption-progress', { stage: 'Separando o áudio…', pct: 0 });
       const args = ['-y'];
       sources.forEach((s) => args.push('-ss', s.in.toFixed(3), '-t', (s.dur * (s.speed || 1)).toFixed(3), '-i', s.src));
       const fc = sources.map((s, i) => {
@@ -77,12 +77,12 @@ module.exports = function makeCaptions({ ff, run, BIN_DIR, send, log }) {
       const r = await ff(args);
       if (r.code !== 0 || !fs.existsSync(wav)) { log('mixdown', r.err.slice(-2000)); throw new Error('Não consegui separar o áudio'); }
 
-      send('caption-progress', { stage: 'Ouvindo a narração…', pct: 0 });
+      job.quiet || send('caption-progress', { stage: 'Ouvindo a narração…', pct: 0 });
       const threads = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)));
       const base = path.join(tmp, 'saida');
       const w = await run(WHISPER, ['-m', model, '-f', wav, '-l', 'pt', '-ml', '1', '-sow', '-oj', '-of', base, '-pp', '-t', String(threads)], {
         cwd: path.dirname(WHISPER),
-        onLine: (l) => { const m = l.match(/progress\s*=\s*(\d+)%/); if (m) send('caption-progress', { stage: 'Ouvindo a narração…', pct: +m[1] }); },
+        onLine: (l) => { const m = l.match(/progress\s*=\s*(\d+)%/); if (m && !job.quiet) send('caption-progress', { stage: 'Ouvindo a narração…', pct: +m[1] }); },
       });
       if (w.code !== 0 || !fs.existsSync(base + '.json')) { log('whisper', w.code, w.err.slice(-2000)); throw new Error('A transcrição falhou'); }
       const data = JSON.parse(fs.readFileSync(base + '.json', 'utf8'));

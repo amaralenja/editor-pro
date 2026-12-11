@@ -159,6 +159,26 @@ const Settings = (() => {
 
     body.append(keysBlock());
 
+    // Pinterest: a pessoa entra com a própria conta numa janela do Pinterest; o editor só guarda o login (cookie), nunca a senha
+    const pinBox = h('div', { class: 'set-sec' }, h('h3', {}, icon('image'), 'Pinterest (busca de fotos e vídeos)'), h('div', { class: 'lock' }, 'Verificando…'));
+    body.append(pinBox);
+    window.api.pinStatus().then((r) => {
+      const on = r.ok && r.data;
+      const btn = h('button', { class: on ? 'btn-ghost' : 'btn-primary' }, icon(on ? 'x' : 'external'), on ? 'Sair do Pinterest' : 'Entrar no Pinterest');
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const x = on ? await window.api.pinLogout() : await window.api.pinLogin();
+        await Pin.status(true);
+        if (!on) toast(x.ok && x.data ? 'Pinterest conectado: a busca agora traz mais fotos e vídeos' : 'Não entrou no Pinterest', x.ok && x.data ? 'ok' : 'err');
+        render();
+      });
+      pinBox.lastChild.replaceWith(h('div', {},
+        h('div', { class: 'lock' }, on
+          ? 'Conectado. O chat e o "Montar vídeo" buscam fotos e vídeos com a sua conta.'
+          : 'Sem entrar, a busca já funciona, mas traz só umas 15 fotos e nenhum vídeo. Entrando com a sua conta (numa janela do próprio Pinterest), aparecem muito mais fotos e os vídeos. O editor não vê sua senha.'),
+        btn));
+    });
+
     const capSeg = h('div', { class: 'seg' });
     for (const [v, lbl] of [['rapido', 'Rápida (148 MB)'], ['preciso', 'Mais precisa (488 MB)']]) {
       const b = h('button', { class: (st.captionModel || 'rapido') === v ? 'on' : '' }, lbl);

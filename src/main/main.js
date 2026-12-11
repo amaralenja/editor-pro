@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard, net, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -511,13 +511,19 @@ async function downloadPinterest(url) {
   }
   const og = (html.match(/property="og:image"[^>]*content="([^"]+)"/) || html.match(/content="([^"]+)"[^>]*property="og:image"/) || [])[1];
   if (!og) throw new Error('Esse pin não tem foto nem vídeo para baixar.');
-  const hash = (og.match(/pinimg\.com\/[^/]+\/(.+)$/) || [])[1];
-  const tries = hash ? ['originals', '1200x', '736x'].map((s) => `https://i.pinimg.com/${s}/${hash}`) : [og];
+  send('tiktok-progress', { pct: 60, msg: 'Baixando a foto…' });
+  return pinSaveImage(og, id);
+}
+
+// baixa a foto de um pin na maior resolução que existir (original > 1200 > 736)
+async function pinSaveImage(imgUrl, id) {
+  fs.mkdirSync(PIN_DIR, { recursive: true });
+  const hash = (String(imgUrl).match(/pinimg\.com\/[^/]+\/(.+)$/) || [])[1];
+  const tries = hash ? ['originals', '1200x', '736x', '474x'].map((s) => `https://i.pinimg.com/${s}/${hash}`) : [imgUrl];
   for (const u of tries) {
     for (const ext of u.includes('/originals/') ? ['', '.png', '.webp'] : ['']) {
       const src = ext ? u.replace(/\.\w+$/, ext) : u;
       try {
-        send('tiktok-progress', { pct: 60, msg: 'Baixando a foto…' });
         const buf = await getUrl(src, 'buf');
         if (buf.length < 2000) continue;
         const e = (src.match(/\.(jpe?g|png|webp|gif)$/i) || [, 'jpg'])[1].toLowerCase();
@@ -533,6 +539,78 @@ async function downloadPinterest(url) {
     }
   }
   throw new Error('Não consegui baixar a foto desse pin.');
+}
+
+// ---------- busca no Pinterest (janela escondida; com login da pessoa aparecem mais fotos e os vídeos) ----------
+const PIN_PART = 'persist:pinterest';
+let pinWin = null, pinWinTimer = null, pinBusy = Promise.resolve();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function pinWindow() {
+  if (!pinWin || pinWin.isDestroyed()) {
+    pinWin = new BrowserWindow({ show: false, width: 1280, height: 2200, webPreferences: { partition: PIN_PART, backgroundThrottling: false, sandbox: true } });
+    pinWin.webContents.setAudioMuted(true);
+    pinWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  }
+  clearTimeout(pinWinTimer);
+  pinWinTimer = setTimeout(() => { if (pinWin && !pinWin.isDestroyed()) pinWin.destroy(); pinWin = null; }, 120000);
+  return pinWin;
+}
+const PIN_SCRAPE = `(() => {
+  const out = [];
+  for (const img of document.images) {
+    const src = img.currentSrc || img.src || '';
+    const m = src.match(/i\\.pinimg\\.com\\/(?:\\d+x\\d*|originals)\\/([0-9a-f]{2}\\/[0-9a-f]{2}\\/[0-9a-f]{2}\\/[0-9a-f]{20,}\\.\\w+)/);
+    if (!m || img.naturalWidth < 150) continue;
+    const a = img.closest('a[href*="/pin/"]');
+    const pin = a ? ((a.getAttribute('href') || '').match(/\\/pin\\/(?:[^/]*--)?(\\d+)/) || [])[1] || null : null;
+    const card = img.closest('[data-grid-item]') || img.closest('[data-test-id="pin"]') || (a && a.parentElement);
+    const video = !!(card && (card.querySelector('video') || card.querySelector('[data-test-id*="video" i]') || /\\b\\d{1,2}:\\d{2}\\b/.test(card.innerText || '')));
+    out.push({ hash: m[1], pin, video, alt: (img.alt || '').slice(0, 140), w: img.naturalWidth, h: img.naturalHeight });
+  }
+  return out;
+})()`;
+async function pinLogged() {
+  try { const c = await session.fromPartition(PIN_PART).cookies.get({ name: '_auth' }); return c.some((x) => x.value === '1'); } catch { return false; }
+}
+function pinSearch(q, limit = 30) {
+  q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!q) throw new Error('Diga o que buscar no Pinterest');
+  const job = pinBusy.then(async () => {
+    const w = pinWindow();
+    try { await w.loadURL('https://br.pinterest.com/search/pins/?q=' + encodeURIComponent(q) + '&rs=typed'); }
+    catch (e) { log('pin search load', e.message); throw new Error('Não consegui abrir o Pinterest. Confira a internet.'); }
+    const seen = new Map();
+    const grab = async () => { for (const it of await w.webContents.executeJavaScript(PIN_SCRAPE).catch(() => [])) if (!seen.has(it.hash)) seen.set(it.hash, it); };
+    for (let i = 0; i < 24 && seen.size < Math.min(limit, 10); i++) { await sleep(500); await grab(); }
+    for (let s = 0; s < 4 && seen.size < limit; s++) { await w.webContents.executeJavaScript('window.scrollBy(0, 1800)').catch(() => {}); await sleep(1200); await grab(); }
+    if (!seen.size) throw new Error(`Não achei nada no Pinterest para "${q}"`);
+    return { logged: await pinLogged(), items: [...seen.values()].slice(0, limit) };
+  });
+  pinBusy = job.catch(() => {});
+  return job;
+}
+async function pinFetch(it) {
+  if (!it || !/^[0-9a-f/]+\.\w+$/.test(String(it.hash || ''))) throw new Error('Pin inválido');
+  if (it.video && it.pin) {
+    const f = await downloadTikTok(`https://www.pinterest.com/pin/${it.pin}/`, PIN_DIR).catch((e) => { log('pin video', e.message); return null; });
+    if (f) return f;
+  }
+  const id = it.pin || it.hash.split('/').pop().replace(/\.\w+$/, '').slice(0, 16);
+  const done = ['jpg', 'png'].map((e) => path.join(PIN_DIR, `pinterest_${id}.${e}`)).find((f) => fs.existsSync(f));
+  return done || pinSaveImage('https://i.pinimg.com/736x/' + it.hash, id);
+}
+function pinLogin() {
+  return new Promise((resolve) => {
+    const w = new BrowserWindow({ parent: win, width: 520, height: 760, title: 'Entrar no Pinterest', autoHideMenuBar: true, webPreferences: { partition: PIN_PART, sandbox: true } });
+    w.webContents.setWindowOpenHandler(({ url }) => (/accounts\.google\.com|pinterest\./.test(url) ? { action: 'allow', overrideBrowserWindowOptions: { parent: w, webPreferences: { partition: PIN_PART, sandbox: true } } } : { action: 'deny' }));
+    w.loadURL('https://br.pinterest.com/login/');
+    const iv = setInterval(async () => { if (await pinLogged()) { clearInterval(iv); setTimeout(() => { if (!w.isDestroyed()) w.close(); }, 1200); } }, 1500);
+    w.on('closed', async () => { clearInterval(iv); resolve(await pinLogged()); });
+  });
+}
+async function pinLogout() {
+  await session.fromPartition(PIN_PART).clearStorageData();
+  return false;
 }
 
 // ---------- atualização automática ----------
@@ -571,6 +649,22 @@ handle('pick-media', async () => {
 handle('probe', (p) => probe(p));
 handle('make-proxy', (info) => makeProxy(info));
 handle('exists', (paths) => paths.map((p) => { try { return fs.existsSync(p); } catch { return false; } }));
+handle('pin-search', (q, limit) => pinSearch(q, limit));
+handle('pin-fetch', (it) => pinFetch(it));
+handle('pin-status', () => pinLogged());
+handle('pin-login', () => pinLogin());
+handle('pin-logout', () => pinLogout());
+handle('voice-text', async (bytes, dur) => {
+  const f = path.join(app.getPath('temp'), `editorpro-voz-${Date.now()}.webm`);
+  fs.writeFileSync(f, Buffer.from(bytes));
+  try {
+    const d = Math.max(0.5, Math.min(300, +dur || 10));
+    const words = await captions.transcribe({ total: d + 0.5, sources: [{ src: f, in: 0, dur: d + 0.5, start: 0, volume: 1 }], quiet: true }, config.read().captionModel || 'rapido');
+    return words.map((w) => w.w).join(' ').replace(/\s+([,.!?])/g, '$1').trim();
+  } finally { try { fs.unlinkSync(f); } catch {} }
+});
+handle('ai-chat', (messages) => ai.chat(messages));
+handle('ai-buscas', (p) => ai.buscasPorFrase(p || {}));
 handle('tiktok', (url) => /pinterest\.|pin\.it\//i.test(String(url)) ? downloadPinterest(url) : downloadTikTok(url));
 handle('choose-export', async (name) => {
   const r = await dialog.showSaveDialog(win, { title: 'Salvar vídeo', defaultPath: path.join(EXPORT_DIR, name), filters: [{ name: 'Vídeo MP4', extensions: ['mp4'] }] });

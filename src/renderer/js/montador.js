@@ -115,6 +115,7 @@ function mediaFrame(m, at) {
   });
 }
 
+const coverClip = (mediaId) => ({ id: uid(), mediaId, in: 0, out: CAPA_DUR, fit: 'cover', zoom: 1, posX: 0, posY: 0, volume: 0, speed: 1, move: 'nenhum', trans: 'corte', filter: 'nenhum', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } });
 async function waitReady(ids, ms = 60000) {
   const t0 = Date.now();
   while (ids.some((id) => S.status[id] && S.status[id].state !== 'ready' && S.status[id].state !== 'error') && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 250));
@@ -153,8 +154,8 @@ const Montador = (() => {
 
   async function open() {
     const L = lib();
-    if (!L.audios.length || !L.visuals.length) {
-      toast('Importe primeiro a narração (áudio) e as fotos/vídeos do assunto na aba Mídia', 'err');
+    if (!L.audios.length) {
+      toast('Importe primeiro a narração (áudio) na aba Mídia', 'err');
       return;
     }
     const sc = S.project.script;
@@ -163,8 +164,8 @@ const Montador = (() => {
     st = {
       narr: narr[0].id, music: '', logo: '',
       pick: new Set(L.visuals.map((m) => m.id)),
-      cut: true, caps: true, whoosh: true, manchete: false, capa: true,
-      cover: { media: L.visuals[0].id, l1: sc?.capa?.linha1 || '', l2: sc?.capa?.linha2 || '', emoji: '🤬', circle: null, at: 0.3, focusX: 0.5 },
+      cut: true, caps: true, whoosh: true, manchete: false, capa: true, auto: !L.visuals.length,
+      cover: { media: L.visuals[0]?.id || '', l1: sc?.capa?.linha1 || '', l2: sc?.capa?.linha2 || '', emoji: '🤬', circle: null, at: 0.3, focusX: 0.5 },
     };
     const mus = L.audios.find((m) => isMusic(m) && m.id !== st.narr);
     st.music = mus ? mus.id : '';
@@ -173,6 +174,7 @@ const Montador = (() => {
 
   let back = null, coverCanvas = null, frameCache = {};
   async function frameOf(id) {
+    if (!media(id)) return null;
     const k = id + '|' + st.cover.at;
     if (!frameCache[k]) frameCache[k] = await mediaFrame(media(id), st.cover.at);
     return frameCache[k];
@@ -250,7 +252,9 @@ const Montador = (() => {
           h('div', { class: 'field' }, h('span', {}, 'Narração (sua voz)'), sel(L.audios, 'narr')),
           h('div', { class: 'field' }, h('span', {}, 'Música de fundo'), sel(L.audios, 'music', 'Sem música')),
           h('div', { class: 'field' }, h('span', {}, 'Logo do canal (aparece embaixo)'), sel(L.images, 'logo', 'Sem logo')),
-          h('div', { class: 'field' }, h('span', {}, 'Imagens e vídeos (na ordem em que entram)'), grid),
+          chk('auto', 'Buscar as fotos no Pinterest sozinho (uma para cada frase)'),
+          h('small', { class: 'p-hint' }, 'Com essa opção, o editor ouve a narração e baixa do Pinterest a foto certa para cada frase. Sem ela, usa as imagens marcadas abaixo.'),
+          h('div', { class: 'field' }, h('span', {}, 'Imagens e vídeos (na ordem em que entram)'), L.visuals.length ? grid : h('small', { class: 'p-hint' }, 'Nenhuma imagem importada: o editor vai buscar no Pinterest.')),
           chk('cut', 'Cortar silêncios da narração'),
           chk('caps', 'Legenda amarela automática'),
           chk('whoosh', 'Som de whoosh nas transições'),
@@ -287,9 +291,9 @@ const Montador = (() => {
 
   async function build(btn) {
     const narrM = media(st.narr);
-    const visuals = [...st.pick].map(media).filter(Boolean);
+    let visuals = [...st.pick].map(media).filter(Boolean);
     if (!narrM) return toast('Escolha a narração', 'err');
-    if (!visuals.length) return toast('Marque pelo menos uma imagem ou vídeo', 'err');
+    if (!visuals.length && !st.auto) return toast('Marque pelo menos uma imagem ou vídeo, ou deixe o editor buscar no Pinterest', 'err');
     const has = S.project.video.length || S.project.audio.length || S.project.texts.length || S.project.overlays.length;
     if (has && !confirm('Isso troca o que está na linha do tempo agora. Continuar?')) return;
     const lbl = btn.lastChild;
@@ -297,16 +301,21 @@ const Montador = (() => {
     const step = (t) => { lbl.textContent = t; };
     try {
       const P = S.project;
+      const sc0 = P.script;
+      P.cover = null;
       P.video = []; P.audio = []; P.texts = []; P.overlays = [];
       P.tracks = { text: 2, overlay: 1, audio: 3 };
       let t0 = 0;
-      // 1) capa
-      if (st.capa) {
+      // 1) capa (no modo automático ela é feita depois, com a primeira foto baixada)
+      const coverLater = st.capa && !media(st.cover.media);
+      if (coverLater) t0 = CAPA_DUR;
+      if (st.capa && !coverLater) {
         step('Fazendo a capa…');
         const png = await coverPng();
         const [cm] = await Library.importPaths([png]);
         await waitReady([cm.id]);
-        P.video.push({ id: uid(), mediaId: cm.id, in: 0, out: CAPA_DUR, fit: 'cover', zoom: 1, posX: 0, posY: 0, volume: 0, speed: 1, move: 'nenhum', trans: 'corte', filter: 'nenhum', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } });
+        P.video.push(coverClip(cm.id));
+        P.cover = { ...st.cover, png: cm.id };
         t0 = CAPA_DUR;
       }
       // 2) narração
@@ -363,8 +372,39 @@ const Montador = (() => {
         }
       } else {
         segs = []; // sem pontuação: trechos de 2 a 4 s
-        const L = clamp(D / visuals.length, 2, 4);
+        const L = clamp(D / (visuals.length || Math.ceil(D / 3.5)), 2, 4);
         for (let x = 0; x < D - 0.05;) { let len = Math.min(L, D - x); if (D - x - len < 1.2) len = D - x; segs.push([x, x + len]); x += len; }
+      }
+      if (st.auto) {
+        // trecho longo vira dois: duas fotos diferentes seguram mais a atenção
+        for (let g = 0; g < 30; g++) {
+          const i = segs.findIndex(([x, y]) => y - x > 6.2);
+          if (i < 0) break;
+          const c = midCut(segs[i]);
+          if (c == null) break;
+          segs.splice(i, 1, [segs[i][0], c], [c, segs[i][1]]);
+        }
+        const say = ([x, y]) => words.filter((w) => w.t0 - t0 >= x - 0.05 && w.t0 - t0 < y - 0.05).map((w) => w.w).join(' ').trim();
+        const frases = segs.map(say);
+        step('Escolhendo a foto de cada frase…');
+        const logged = await Pin.status(true);
+        let buscas = null;
+        const tema = [sc0?.titulo, sc0?.gancho, ...(sc0?.blocos || []).map((b) => b.narracao + (b.visual ? ` [foto: ${b.visual}]` : '')), sc0?.final].filter(Boolean).join('\n') || frases.join(' ');
+        const r = await window.api.aiBuscas({ frases, tema, videos: logged });
+        if (r.ok && r.data) buscas = r.data;
+        else buscas = frases.map((f) => ({ busca: queryFrom(f, tema + ' ' + frases.join(' ')), tipo: 'foto' }));
+        Pin.reset();
+        const got = [];
+        for (let k = 0; k < segs.length; k++) {
+          step(`Buscando no Pinterest ${k + 1} de ${segs.length}…`);
+          let m = null;
+          try { m = await Pin.fetchFirst(buscas[k].busca, buscas[k].tipo); }
+          catch { try { if (buscas[k].tipo === 'video') m = await Pin.fetchFirst(buscas[k].busca, 'foto'); } catch {} }
+          got.push(m || got[k - 1] || visuals[k % (visuals.length || 1)] || null);
+        }
+        for (let k = 0; k < got.length; k++) if (!got[k]) got[k] = got.find(Boolean);
+        if (!got[0]) throw new Error('Não consegui baixar nenhuma foto do Pinterest. Confira a internet.');
+        visuals = got;
       }
       const used = {};
       const addClip = (m, len, move, zoom = 1) => {
@@ -390,6 +430,15 @@ const Montador = (() => {
           placed += addClip(m, y - placed, 'afastar', 1.15);
         } else placed += addClip(m, want, k % 2 ? 'afastar' : 'aproximar');
       });
+      if (coverLater) {
+        step('Fazendo a capa…');
+        st.cover.media = visuals.find((m) => m.kind === 'image')?.id || visuals[0].id;
+        const png = await coverPng();
+        const [cm] = await Library.importPaths([png]);
+        await waitReady([cm.id]);
+        P.video.unshift(coverClip(cm.id));
+        P.cover = { ...st.cover, png: cm.id };
+      }
       // 4) flash depois do gancho
       const sc = S.project.script;
       const hookT = sc?.gancho ? sc.gancho.split(/\s+/).filter(Boolean).length / 2.7 : 3;
@@ -433,6 +482,48 @@ const Montador = (() => {
     } finally { btn.disabled = false; lbl.textContent = 'Montar vídeo'; }
   }
 
+  // busca simples quando não tem IA: nomes próprios da frase (ou do vídeo todo) + "futebol"
+  function queryFrom(frase, tudo) {
+    const nomes = (t) => (t.match(/\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,}(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{2,})*/g) || [])
+      .filter((n) => !/^(Em|No|Na|Ele|Ela|Mas|Só|Um|Uma|Deixa|Esse|Essa|Isso|Quem|Que|Foi|Tem|Com|Para|Pra|Depois|Agora|Hoje|Então|Aí|Olha|Bola|Ouro|Copa)$/.test(n));
+    // nome mais citado no vídeo todo = o assunto principal
+    const freq = {};
+    for (const n of nomes(tudo)) freq[n] = (freq[n] || 0) + 1;
+    const top = Object.keys(freq).sort((a, b) => freq[b] - freq[a]);
+    const own = [...new Set(nomes(frase))].slice(0, 2);
+    const parts = own.length ? own : top.slice(0, 2);
+    if (own.length && !own.some((n) => top.slice(0, 2).includes(n))) parts.unshift(top[0]);
+    const ano = (frase.match(/\b(19|20)\d{2}\b/) || [''])[0];
+    const extra = /bola de ouro/i.test(frase) ? 'bola de ouro' : /gol/i.test(frase) ? 'gol' : /ta[çc]a|t[íi]tulo|campe[ãa]o/i.test(frase) ? 'taça' : '';
+    return [...parts.filter(Boolean).slice(0, 3), ano, extra].filter(Boolean).join(' ').toLowerCase() || 'futebol';
+  }
+
+  // refaz a capa pelo chat: troca frase, emoji ou foto e substitui os primeiros quadros
+  async function redoCover(o = {}) {
+    const P = S.project;
+    const cv = { l1: '', l2: '', emoji: '😱', circle: null, at: 0.3, focusX: 0.5, ...(P.cover || {}), ...o };
+    if (o.media && o.media !== P.cover?.media) cv.circle = null; // o círculo era no rosto da foto antiga
+    const firstIsCover = P.cover && P.video[0]?.mediaId === P.cover.png;
+    if (!media(cv.media)) cv.media = P.video.find((c, i) => !(firstIsCover && i === 0) && media(c.mediaId)?.kind === 'image')?.mediaId || P.video.find((c, i) => !(firstIsCover && i === 0))?.mediaId;
+    if (!media(cv.media)) throw new Error('Não tem foto no vídeo para fazer a capa');
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1920;
+    const f = await mediaFrame(media(cv.media), cv.at);
+    await document.fonts.load('400 40px Anton').catch(() => null);
+    drawCover(c.getContext('2d'), 1080, 1920, { ...cv, ...(f || {}) });
+    const r = await window.api.coverSave(c.toDataURL('image/png'), P.name || cv.l1 || 'capa');
+    if (!r.ok) throw new Error(r.error);
+    const [cm] = await Library.importPaths([r.data]);
+    await waitReady([cm.id]);
+    if (firstIsCover) P.video[0].mediaId = cm.id;
+    else { // não tinha capa: entra no começo e empurra o resto
+      P.video.unshift(coverClip(cm.id));
+      for (const it of [...P.audio, ...P.texts, ...P.overlays]) it.start += CAPA_DUR;
+    }
+    P.cover = { ...cv, png: cm.id };
+    commit();
+    return P.cover;
+  }
+
   $('#btnMontar')?.addEventListener('click', open);
-  return { open, drawCover };
+  return { open, drawCover, redoCover, queryFrom, waitReady };
 })();

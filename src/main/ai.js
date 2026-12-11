@@ -138,4 +138,61 @@ Se o comentário for crítica, responda com educação e sem brigar. Pode usar n
   return r.respostas.slice(0, 3);
 }
 
-module.exports = { testKey, gerarRoteiro, corrigirLegendas, gerarPostagem, sugerirResposta };
+/* ---------- buscas no Pinterest para cada frase da narração ---------- */
+async function buscasPorFrase({ frases, tema, videos }) {
+  const schema = z.object({ cenas: z.array(z.object({ busca: z.string(), tipo: z.enum(['foto', 'video']) })) });
+  const system = `Você escolhe as imagens de um vídeo curto de futebol. Para cada frase narrada, escreva a busca que vai achar no Pinterest a foto certa para aparecer enquanto a frase é falada.
+Regras:
+- A busca tem de 2 a 6 palavras, com o nome do jogador/clube e o momento (ano, título, lance). Ex.: "ronaldinho bola de ouro 2005", "messi barcelona comemorando", "torcida real madrid aplaudindo ronaldinho".
+- Mostre a pessoa ou o momento de que a frase fala. Se a frase não cita ninguém, use o assunto principal do vídeo.
+- Não repita a mesma busca em frases seguidas: varie o ângulo (comemorando, com a taça, de perfil, com a camisa do clube).
+- ${videos ? 'Em 1 ou 2 frases com ação (gol, drible, lance, comemoração), use tipo "video" para pôr um vídeo curto do lance. No resto, "foto".' : 'Use sempre tipo "foto".'}
+- Devolva EXATAMENTE uma cena por frase, na mesma ordem.`;
+  const user = `${tema ? `Assunto do vídeo:\n<assunto>\n${String(tema).slice(0, 4000)}\n</assunto>\n\n` : ''}Frases (${frases.length}):\n${JSON.stringify(frases)}`;
+  const r = await parse({ system, user, schema, effort: 'low', maxTokens: 6000 });
+  return r.cenas.length === frases.length ? r.cenas : null;
+}
+
+/* ---------- chat que edita o vídeo (as ferramentas rodam na tela do editor) ---------- */
+const MOV = ['nenhum', 'impacto', 'aproximar', 'afastar'];
+const TRANS = ['corte', 'flash', 'zoom', 'chicote', 'escuro'];
+const FILT = ['nenhum', 'vivido', 'estadio', 'cinema', 'quente', 'frio', 'drama', 'retro', 'pb'];
+const ESTILOS = ['falada', 'impacto', 'caixa', 'legenda', 'amarela', 'neon', 'quadrinho', 'titulo', 'bebas', 'contorno', 'sombra', 'destaque', 'verde', 'nome'];
+const ANIMS = ['nenhum', 'pop', 'fade', 'subir', 'zoom', 'quicar', 'palavra', 'karaoke', 'digitar'];
+const obj = (props, req = []) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
+const CENA = { type: 'integer', description: 'Número da cena, como aparece em "cenas" no estado do vídeo (a capa é a cena 1 quando existe).' };
+const CHAT_TOOLS = [
+  { name: 'ver_projeto', description: 'Lê o estado atual do vídeo: cenas (com o que é falado em cada uma), legenda, textos, áudios e capa. Use depois de mudanças grandes para conferir.', input_schema: obj({}) },
+  { name: 'trocar_cena', description: 'Busca no Pinterest e troca a foto ou o vídeo de uma cena, mantendo a duração. Vídeo só funciona se o Pinterest estiver conectado.', input_schema: obj({ cena: CENA, busca: { type: 'string', description: 'Busca de 2 a 6 palavras, ex.: "ronaldinho bola de ouro 2005"' }, tipo: { type: 'string', enum: ['foto', 'video'] }, pular: { type: 'integer', description: 'Quantos resultados pular (use 1, 2… quando a pessoa pedir "outra foto")' } }, ['cena', 'busca', 'tipo']) },
+  { name: 'editar_cena', description: 'Muda o movimento, a transição de entrada, o filtro de cor ou o zoom de uma cena. Transição diferente de "corte" ganha whoosh.', input_schema: obj({ cena: CENA, movimento: { type: 'string', enum: MOV }, transicao: { type: 'string', enum: TRANS }, filtro: { type: 'string', enum: FILT }, zoom: { type: 'number', description: '1 = normal, até 2.5' } }, ['cena']) },
+  { name: 'dividir_cena', description: 'Divide uma cena em duas no meio (depois dá para trocar a imagem de uma das metades).', input_schema: obj({ cena: CENA }, ['cena']) },
+  { name: 'apagar_cena', description: 'Tira uma cena; a cena vizinha (foto) estica para cobrir o tempo e a narração não sai de sincronia.', input_schema: obj({ cena: CENA }, ['cena']) },
+  { name: 'capa', description: 'Refaz a capa (os primeiros quadros do vídeo): frase em duas linhas (linha2 fica amarela), emoji e foto.', input_schema: obj({ linha1: { type: 'string' }, linha2: { type: 'string' }, emoji: { type: 'string', enum: ['', '🤬', '😳', '😱', '🔥', '💀', '😂'] }, busca_foto: { type: 'string', description: 'Busca no Pinterest para trocar a foto da capa' }, cena_foto: { type: 'integer', description: 'Usar a foto desta cena na capa' } }) },
+  { name: 'legenda', description: 'Muda a legenda automática inteira: visual, efeito, tamanho, altura e correção de palavras.', input_schema: obj({ estilo: { type: 'string', enum: ESTILOS }, efeito: { type: 'string', enum: ANIMS }, tamanho: { type: 'number', description: 'Tamanho da letra, normal 64 (40 a 120)' }, altura: { type: 'number', description: '0 = topo, 1 = embaixo; normal 0.74' }, trocar: { type: 'array', items: obj({ de: { type: 'string' }, para: { type: 'string' } }, ['de', 'para']), description: 'Palavras para corrigir em todas as linhas' } }) },
+  { name: 'texto_na_tela', description: 'Adiciona, muda ou apaga um texto fixo na tela (fora da legenda).', input_schema: obj({ acao: { type: 'string', enum: ['adicionar', 'editar', 'apagar'] }, id: { type: 'string', description: 'id do texto (para editar/apagar)' }, texto: { type: 'string' }, inicio: { type: 'number', description: 'segundo em que aparece' }, duracao: { type: 'number' }, estilo: { type: 'string', enum: ESTILOS }, altura: { type: 'number', description: '0 = topo, 1 = embaixo' }, tamanho: { type: 'number' } }, ['acao']) },
+  { name: 'audio', description: 'Volume da música e da narração (0 a 1.5), tirar a música, ou tirar/pôr os efeitos de whoosh.', input_schema: obj({ musica_volume: { type: 'number' }, narracao_volume: { type: 'number' }, tirar_musica: { type: 'boolean' }, whoosh: { type: 'boolean' } }) },
+  { name: 'desfazer', description: 'Desfaz a última mudança (igual ao Ctrl+Z).', input_schema: obj({ vezes: { type: 'integer' } }) },
+];
+const CHAT_SYSTEM = `Você é o assistente de edição do Editor PRO, um editor de vídeos curtos verticais (Shorts/Reels/TikTok) de futebol. A pessoa fala ou digita o que quer mudar no vídeo e você faz a mudança usando as ferramentas.
+- Cada pedido do usuário vem com <estado_do_video>: as cenas numeradas (com o texto falado em cada uma), legenda, textos, áudios e capa. Use os números das cenas de lá.
+- Faça a mudança direto, sem pedir confirmação, a não ser que o pedido seja ambíguo de verdade. Se pedir algo em "todas as cenas", faça em todas.
+- Para trocar imagem use buscas específicas (nome do jogador + momento). Se a pessoa disser "não é ele"/"outra foto", busque de novo com "pular" maior ou outra busca.
+- Quando a pessoa pedir "um vídeo" no meio, use trocar_cena com tipo "video" numa cena com ação; se não der (Pinterest não conectado), explique que precisa entrar no Pinterest em Configurações.
+- Depois de mudar, responda em 1 ou 2 frases curtas em português do Brasil, falando como gente ("Troquei a foto da cena 3 pelo Messi com a Bola de Ouro."). Nada de listas longas nem de explicar as ferramentas.
+- Você não vê as imagens: só o nome do arquivo e a busca. Se a pessoa reclamar de uma foto, troque.
+- Não invente o que não fez. Se uma ferramenta der erro, diga o que aconteceu em palavras simples.`;
+
+async function chat(messages) {
+  if (!Array.isArray(messages) || !messages.length) throw new Error('Mensagem vazia');
+  const body = { model: MODEL, max_tokens: 8000, system: CHAT_SYSTEM, tools: CHAT_TOOLS, output_config: { effort: 'low' }, messages };
+  const c = client();
+  try {
+    let r;
+    try { r = await c.beta.messages.create({ ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }); }
+    catch (e) { if (e instanceof Anthropic.BadRequestError && /fallback/i.test(e.message || '')) r = await c.messages.create(body); else throw e; }
+    if (r.stop_reason === 'refusal') return { content: [{ type: 'text', text: 'A IA não quis fazer esse pedido. Tente pedir de outro jeito.' }], stop_reason: 'end_turn', refused: true };
+    return { content: r.content, stop_reason: r.stop_reason };
+  } catch (e) { throw friendly(e); }
+}
+
+module.exports = { testKey, gerarRoteiro, corrigirLegendas, gerarPostagem, sugerirResposta, buscasPorFrase, chat };

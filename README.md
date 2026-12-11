@@ -28,6 +28,8 @@ Feito para PC fraco: a prévia é leve, os arquivos pesados são otimizados sozi
 - **Velocidade, movimento e transições**: câmera lenta/acelerar (0,5x a 3x, som sem ficar fino), zoom de impacto, aproximar/afastar e transições flash, zoom, chicote e do preto
 - **Montar vídeo pronto**: escolha a narração e as imagens e o editor monta o Short (capa chamativa com círculo, seta e frase nos primeiros quadros, cortes com zoom, flash com whoosh depois do gancho, música abaixando na voz e legenda amarela). A IA escreve o roteiro e a frase da capa; formato "Polêmica" já vem pronto
 - **Baixar do Pinterest**: cole o link do pin (ou só copie e volte para o editor) e ele baixa a foto no tamanho original ou o vídeo. Na montagem, cada imagem entra no começo de uma frase da narração, na ordem
+- **Chat de edição (texto ou voz)**: na aba Chat, digite ou clique no microfone e fale o que mudar ("troca a foto da cena 3 pelo Messi com a Bola de Ouro", "põe um vídeo de drible no meio", "legenda maior", "muda a capa"). A IA faz a mudança direto na linha do tempo; a voz é transcrita no próprio PC
+- **Fotos do Pinterest sozinho**: no "Montar vídeo pronto", o editor ouve a narração, escolhe a busca de cada frase e baixa do Pinterest a foto certa (sem marca d'água, no maior tamanho). Entrando com a sua conta do Pinterest em Configurações, a busca traz mais fotos e também vídeos
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y) e **salvamento automático** (abriu de novo, está tudo lá)
 - **Exportar** em HD 1080×1920 ou Leve 720×1280
 - **Atualiza sozinho**: quando sai versão nova, o programa baixa e pede para reiniciar
