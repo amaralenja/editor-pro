@@ -44,6 +44,9 @@ const Captions = (() => {
 
   /* junta as palavras em frases curtas: até 3 palavras / 22 letras, quebra em pontuação e pausas */
   function group(words) {
+    const sel = (typeof $ === 'function' && $('#capLen')?.value) || '3';
+    const MAXW = sel === '1' ? 1 : sel === '2' ? 2 : sel === 'frase' ? 7 : 3;
+    const MAXL = sel === '1' ? 16 : sel === '2' ? 18 : sel === 'frase' ? 42 : 22;
     const out = [];
     let cur = null;
     const flush = () => { if (cur) { out.push(cur); cur = null; } };
@@ -53,7 +56,7 @@ const Captions = (() => {
       if (cur) {
         const gap = w.t0 - cur.t1;
         const len = (cur.text + ' ' + word).length;
-        if (gap > 0.6 || cur.n >= 3 || len > 22 || w.t1 - cur.t0 > 2.5) flush();
+        if (gap > 0.6 || cur.n >= MAXW || len > MAXL || w.t1 - cur.t0 > 2.5) flush();
       }
       if (!cur) cur = { text: word, t0: w.t0, t1: w.t1, n: 1, words: [{ t0: w.t0, t1: w.t1 }] };
       else { cur.text += ' ' + word; cur.t1 = w.t1; cur.n++; cur.words.push({ t0: w.t0, t1: w.t1 }); }

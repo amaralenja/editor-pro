@@ -275,9 +275,9 @@ const easeOut = (d) => `(1-pow(1-min(t/${fx(d)},1),2))`;
 function motionFilter(c, W, H) {
   const dur = Math.max(0.1, c.dur);
   const z = [];
-  if (c.move === 'aproximar') z.push(`(1+0.15*min(t/${fx(dur)},1))`);
-  else if (c.move === 'afastar') z.push(`(1.15-0.15*min(t/${fx(dur)},1))`);
-  else if (c.move === 'impacto') z.push(`(1.3-0.3*${easeOut(0.45)})`);
+  if (c.move === 'aproximar') z.push(`(1+0.22*min(t/${fx(dur)},1))`);
+  else if (c.move === 'afastar') z.push(`(1.22-0.22*min(t/${fx(dur)},1))`);
+  else if (c.move === 'impacto') z.push(`(1.4-0.4*${easeOut(0.45)})`);
   if (c.trans === 'zoom') z.push(`(1.45-0.45*${easeOut(0.32)})`);
   const f = [];
   if (z.length) {

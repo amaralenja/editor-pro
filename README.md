@@ -28,6 +28,9 @@ Feito para PC fraco: a prévia é leve, os arquivos pesados são otimizados sozi
 - **Velocidade, movimento e transições**: câmera lenta/acelerar (0,5x a 3x, som sem ficar fino), zoom de impacto, aproximar/afastar e transições flash, zoom, chicote e do preto
 - **Montar vídeo pronto**: escolha a narração e as imagens e o editor monta o Short (capa chamativa com círculo, seta e frase nos primeiros quadros, cortes com zoom, flash com whoosh depois do gancho, música abaixando na voz e legenda amarela). A IA escreve o roteiro e a frase da capa; formato "Polêmica" já vem pronto
 - **Baixar do Pinterest**: cole o link do pin (ou só copie e volte para o editor) e ele baixa a foto no tamanho original ou o vídeo. Na montagem, cada imagem entra no começo de uma frase da narração, na ordem
+- **Imagem preenchendo a tela**: as fotos agora preenchem o vídeo todo, sem aquela borda/faixa nos lados. Se uma foto cortar ruim, dá pra voltar pro "fundo desfocado" naquele clipe
+- **Imagens mexem mais**: zoom de aproximar/afastar mais forte, cada cena com vida
+- **Tamanho da legenda**: 1 palavra (estilo viral), 2, 3 palavras ou frase inteira — cada legenda continua solta na linha do tempo pra ajustar
 - **Sem ideia de assunto?**: na aba Roteiro, o botão "A IA sugere assuntos" traz 6 ideias no formato escolhido (comparação, polêmica, história…). Clicou, vira o tema. Não repete o que já sugeriu
 - **Texto pronto para o ElevenLabs**: depois de gerar o roteiro, aparece o texto da narração limpo (sem emoji) com botão de copiar e o passo a passo: cola no ElevenLabs, baixa a voz e importa no editor
 - **Chat de edição (texto ou voz)**: na aba Chat, digite ou clique no microfone e fale o que mudar ("troca a foto da cena 3 pelo Messi com a Bola de Ouro", "põe um vídeo de drible no meio", "legenda maior", "muda a capa"). A IA faz a mudança direto na linha do tempo; a voz é transcrita no próprio PC

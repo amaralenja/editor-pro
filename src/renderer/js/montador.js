@@ -395,7 +395,7 @@ const Montador = (() => {
         else {
           const tudo = tema + ' ' + frases.join(' ');
           buscas = frases.map((f) => ({ busca: queryFrom(f, tudo), tipo: 'foto' }));
-          if (st.videos && segs.length >= 4) { // sem IA: 2 lances em vídeo no meio, de preferência nas frases de ação
+          if (st.videos && segs.length >= 3) { // sem IA: 2 lances em vídeo no meio, de preferência nas frases de ação
             const acao = /gol|dribl|lance|jogad|chut|falta|magia|genial|craque|bola no p[ée]/i;
             const idx = segs.map((_, k) => k).filter((k) => k > 0 && k < segs.length - 1);
             const pickV = [...idx.filter((k) => acao.test(frases[k])), Math.round(segs.length * 0.35), Math.round(segs.length * 0.7)]
@@ -420,7 +420,7 @@ const Montador = (() => {
       }
       const used = {};
       const addClip = (m, len, move, zoom = 1) => {
-        const c = { id: uid(), mediaId: m.id, fit: m.width > m.height * 1.05 ? 'blur' : 'cover', zoom, posX: 0, posY: 0, volume: 0, speed: 1, trans: 'corte', filter: 'estadio', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } };
+        const c = { id: uid(), mediaId: m.id, fit: m.width > m.height * 2.2 ? 'blur' : 'cover', zoom, posX: 0, posY: 0, volume: 0, speed: 1, trans: 'corte', filter: 'estadio', adj: { b: 0, c: 0, s: 0, w: 0, v: 0 } };
         if (m.kind === 'image') { c.in = 0; c.out = len; c.move = move; }
         else {
           const off = used[m.id] || ((m.duration || 0) > len + 3 ? Math.min(1.5, (m.duration - len) * 0.15) : 0); // pula o começo parado
@@ -444,7 +444,8 @@ const Montador = (() => {
       });
       if (coverLater) {
         step('Fazendo a capa…');
-        st.cover.media = visuals.find((m) => m.kind === 'image')?.id || visuals[0].id;
+        const _imgs = visuals.filter((m) => m.kind === 'image' && m.width && m.height);
+        st.cover.media = (_imgs.slice().sort((a, b) => a.width / a.height - b.width / b.height)[0] || visuals.find((m) => m.kind === 'image') || visuals[0]).id;
         const png = await coverPng();
         const [cm] = await Library.importPaths([png]);
         await waitReady([cm.id]);

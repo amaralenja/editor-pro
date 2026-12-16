@@ -9,9 +9,9 @@ const clipSpeed = (c) => (c && c.speed && media(c.mediaId)?.kind === 'video' ? c
 function clipFx(c, t, dur) {
   const ease = (d) => { const p = clamp(t / d, 0, 1); return 1 - (1 - p) ** 2; };
   let z = 1, dx = 0, flash = 0, dark = 0;
-  if (c.move === 'aproximar') z *= 1 + 0.15 * Math.min(t / Math.max(0.1, dur), 1);
-  else if (c.move === 'afastar') z *= 1.15 - 0.15 * Math.min(t / Math.max(0.1, dur), 1);
-  else if (c.move === 'impacto') z *= 1.3 - 0.3 * ease(0.45);
+  if (c.move === 'aproximar') z *= 1 + 0.22 * Math.min(t / Math.max(0.1, dur), 1);
+  else if (c.move === 'afastar') z *= 1.22 - 0.22 * Math.min(t / Math.max(0.1, dur), 1);
+  else if (c.move === 'impacto') z *= 1.4 - 0.4 * ease(0.45);
   if (c.trans === 'zoom') z *= 1.45 - 0.45 * ease(0.32);
   if (c.trans === 'chicote') dx = 0.55 * (1 - Math.min(t / 0.26, 1)) ** 2;
   if (c.trans === 'flash') flash = clamp(1 - t / 0.3, 0, 1);
