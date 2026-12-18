@@ -282,7 +282,7 @@ function motionFilter(c, W, H) {
   const f = [];
   if (z.length) {
     const Z = z.join('*');
-    f.push(`scale=w='trunc(${W}*${Z}/2)*2':h='trunc(${H}*${Z}/2)*2':eval=frame`, `crop=${W}:${H}:(iw-${W})/2:(ih-${H})/2`);
+    f.push(`scale=w='max(${W},trunc(${W}*${Z}/2)*2)':h='max(${H},trunc(${H}*${Z}/2)*2)':eval=frame`, `crop=${W}:${H}:(iw-${W})/2:(ih-${H})/2`);
   }
   if (c.trans === 'chicote') {
     f.push(`split[cw1][cw2];[cw1]drawbox=c=black:t=fill[cwb];[cwb][cw2]overlay=x='${W}*0.55*pow(1-min(t/0.26,1),2)':y=0:eval=frame`);
